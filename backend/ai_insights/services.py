@@ -13,7 +13,7 @@ from projects.models import Project
 from tasks.models import Task
 from workspaces.models import Workspace
 
-from .schemas import TaskBreakdownResult, WorkspaceInsightsReport
+from .schemas import SuggestedTask, TaskBreakdownResult, WorkspaceInsightsReport
 
 
 class GeminiConfigurationError(Exception):
@@ -37,12 +37,6 @@ INSIGHTS_SYSTEM_INSTRUCTION = (
     "Analyze the workspace snapshot JSON accurately using only the projects, tasks, "
     "deadlines, team members, and activity provided. Never invent project names, "
     "task titles, or team members not present in the input."
-)
-
-FOLLOWUP_SYSTEM_INSTRUCTION = (
-    "You are TaskPilot AI, continuing an analysis of the user's project workspace. "
-    "Give concise, actionable, prioritized recommendations grounded strictly in the "
-    "workspace data from this conversation."
 )
 
 BREAKDOWN_SYSTEM_INSTRUCTION = (
@@ -222,6 +216,7 @@ def build_workspace_snapshot(user, workspace_id=None, project_id=None):
 
     snapshot = {
         "today": today.isoformat(),
+        "task_snapshot_limit": 80,
         "stats": stats,
         "projects": project_summaries,
         "team_workload": list(member_workload.values()),
@@ -296,37 +291,22 @@ def ask_insights_followup(
     previous_interaction_id: str | None = None,
     workspace_id=None,
     project_id=None,
+    history: list[dict] | None = None,
 ):
-    """Answer a follow-up question chained onto a prior interaction or fresh snapshot."""
-    client = get_genai_client()
-    model = get_gemini_model()
+    """Answer against a fresh permission-scoped snapshot using Claude or rules."""
+    from .assistant import answer_workspace_question
 
-    kwargs = {
-        "model": model,
-        "system_instruction": FOLLOWUP_SYSTEM_INSTRUCTION,
-    }
-    if previous_interaction_id:
-        kwargs["previous_interaction_id"] = previous_interaction_id
-        kwargs["input"] = question
-    else:
-        snapshot, _ = build_workspace_snapshot(
-            user, workspace_id=workspace_id, project_id=project_id
-        )
-        kwargs["input"] = (
-            f"WORKSPACE_SNAPSHOT:\n{json.dumps(snapshot, indent=2)}\n\n"
-            f"Question: {question}"
-        )
-
-    interaction = _create_interaction(client, **kwargs)
-    return {
-        "interaction_id": interaction.id,
-        "model": model,
-        "answer": interaction.output_text,
-    }
+    return answer_workspace_question(
+        user,
+        question,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        history=history,
+    )
 
 
 def generate_task_breakdown(user, project_id: int, goal: str, context: str = ""):
-    """Generate structured, ready-to-save tasks for a project goal."""
+    """Suggest a task plan through Gemini or deterministic starter rules."""
     project = (
         Project.objects.filter(pk=project_id, workspace__members=user)
         .select_related("workspace")
@@ -365,31 +345,78 @@ def generate_task_breakdown(user, project_id: int, goal: str, context: str = "")
         "additional_context": context,
     }
 
-    client = get_genai_client()
-    model = get_gemini_model()
+    api_key = get_gemini_api_key()
+    if not api_key or api_key.startswith("replace-with-"):
+        goal_label = goal.strip().rstrip(".")[:90]
+        parsed = TaskBreakdownResult(
+            project_name=project.name,
+            summary=(
+                "Rule-based starter suggestions. Review and tailor each task and "
+                "subtask before adding them."
+            ),
+            tasks=[
+                SuggestedTask(
+                    title=f"Define acceptance criteria for {goal_label}",
+                    description=context or "Agree on scope, user behavior, and completion criteria.",
+                    priority="high",
+                    suggested_due_days_from_now=3,
+                    subtasks=[
+                        "Confirm expected behavior and edge cases",
+                        "Write measurable acceptance criteria",
+                    ],
+                ),
+                SuggestedTask(
+                    title=f"Implement {goal_label}",
+                    description="Build the main workflow and handle validation and failure states.",
+                    priority="high",
+                    suggested_due_days_from_now=7,
+                    subtasks=[
+                        "Implement the primary workflow",
+                        "Handle validation and error states",
+                    ],
+                ),
+                SuggestedTask(
+                    title=f"Test and document {goal_label}",
+                    description="Verify expected behavior and document how to use the result.",
+                    priority="medium",
+                    suggested_due_days_from_now=10,
+                    subtasks=[
+                        "Add focused automated coverage",
+                        "Document usage and known limitations",
+                    ],
+                ),
+            ],
+        )
+        interaction_id = None
+        model = "workspace-rules"
+        provider = "rules"
+    else:
+        client = get_genai_client()
+        model = get_gemini_model()
+        interaction = _create_interaction(
+            client,
+            model=model,
+            system_instruction=BREAKDOWN_SYSTEM_INSTRUCTION,
+            input=(
+                "Create a practical task breakdown for this goal. Avoid duplicating "
+                "existing tasks. Include likely subtasks for each suggested task.\n\n"
+                f"PROJECT_CONTEXT:\n{json.dumps(prompt_payload, indent=2)}"
+            ),
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": TaskBreakdownResult.model_json_schema(),
+            },
+        )
 
-    interaction = _create_interaction(
-        client,
-        model=model,
-        system_instruction=BREAKDOWN_SYSTEM_INSTRUCTION,
-        input=(
-            "Create a practical task breakdown for this goal. Avoid duplicating "
-            "existing tasks.\n\n"
-            f"PROJECT_CONTEXT:\n{json.dumps(prompt_payload, indent=2)}"
-        ),
-        response_format={
-            "type": "text",
-            "mime_type": "application/json",
-            "schema": TaskBreakdownResult.model_json_schema(),
-        },
-    )
-
-    try:
-        parsed = TaskBreakdownResult.model_validate_json(interaction.output_text)
-    except PydanticValidationError as exc:
-        raise GeminiServiceError(
-            f"Gemini returned an unexpected task breakdown schema: {exc}"
-        ) from exc
+        try:
+            parsed = TaskBreakdownResult.model_validate_json(interaction.output_text)
+        except PydanticValidationError as exc:
+            raise GeminiServiceError(
+                f"Gemini returned an unexpected task breakdown schema: {exc}"
+            ) from exc
+        interaction_id = interaction.id
+        provider = "gemini"
 
     resolved_tasks = []
     for item in parsed.tasks:
@@ -411,12 +438,15 @@ def generate_task_breakdown(user, project_id: int, goal: str, context: str = "")
                 "suggested_due_date": due_date,
                 "suggested_assignee_id": assignee.id if assignee else None,
                 "suggested_assignee_username": assignee.username if assignee else None,
+                "suggested_subtasks": item.subtasks,
             }
         )
 
     return {
-        "interaction_id": interaction.id,
+        "interaction_id": interaction_id,
         "model": model,
+        "provider": provider,
+        "ai_generated": True,
         "project": {"id": project.id, "name": project.name},
         "summary": parsed.summary,
         "tasks": resolved_tasks,

@@ -199,6 +199,9 @@ export interface ProjectAnalytics extends AnalyticsOverview {
 export interface InsightsStatus {
   configured: boolean
   model: string
+  assistant_configured: boolean
+  assistant_model: string
+  assistant_provider: 'claude' | 'rules'
 }
 
 export interface AiInsightCard {
@@ -224,9 +227,11 @@ export interface AnalyzeInsightsResponse {
 }
 
 export interface AskFollowupResponse {
-  interaction_id: string
+  provider: 'claude' | 'rules'
   model: string
   answer: string
+  ai_generated: boolean
+  label: string
 }
 
 export interface SuggestedTaskItem {
@@ -236,12 +241,100 @@ export interface SuggestedTaskItem {
   suggested_due_date: string | null
   suggested_assignee_id: number | null
   suggested_assignee_username: string | null
+  suggested_subtasks: string[]
 }
 
 export interface TaskBreakdownResponse {
-  interaction_id: string
+  interaction_id: string | null
   model: string
+  provider: 'gemini' | 'rules'
+  ai_generated: boolean
   project: { id: number; name: string }
   summary: string
   tasks: SuggestedTaskItem[]
+}
+
+export interface DelayRiskItem {
+  project_id: number
+  project_name: string
+  risk: 'low' | 'medium' | 'high'
+  probability: number
+  probabilities: Record<'low' | 'medium' | 'high', number>
+  reasons: { feature: string; contribution: number; text: string }[]
+  model_source: 'synthetic' | 'real'
+}
+
+export interface PrioritizedInsightTask {
+  task_id: number
+  title: string
+  project_id: number
+  project_name: string
+  assignee: string | null
+  score: number
+  score_breakdown: {
+    priority: number
+    deadline: number
+    dependency_criticality: number
+    project_risk: number
+  }
+  due_date: string | null
+  days_to_deadline: number | null
+  tasks_blocked: number
+  model_source: 'synthetic' | 'real'
+}
+
+export interface WorkloadMemberInsight {
+  user_id: number
+  name: string
+  username: string
+  open_hours: number
+  open_tasks: number
+  capacity_hours: number
+  utilization_percent: number
+  status: 'overloaded' | 'underutilized' | 'balanced'
+}
+
+export interface WorkloadMoveProposal {
+  id: string
+  task_id: number
+  task_title: string
+  project_name: string
+  from_member_id: number
+  from_member: string
+  to_member_id: number
+  to_member: string
+  weighted_hours: number
+  reason: string
+}
+
+export interface MLInsightsResponse {
+  has_data: boolean
+  minimum_data_message: string
+  model_source: 'synthetic' | 'real'
+  model_name: string
+  model_metrics: {
+    rows: number
+    cross_validation_folds: number
+    accuracy: number
+    precision_macro: number
+    recall_macro: number
+    f1_macro: number
+    candidate_comparison: Record<
+      string,
+      {
+        accuracy: number
+        precision_macro: number
+        recall_macro: number
+        f1_macro: number
+      }
+    >
+  }
+  delay_risks: DelayRiskItem[]
+  prioritized_tasks: PrioritizedInsightTask[]
+  workload: {
+    capacity_hours: number
+    capacity_assumption: string
+    members: WorkloadMemberInsight[]
+    proposals: WorkloadMoveProposal[]
+  }
 }

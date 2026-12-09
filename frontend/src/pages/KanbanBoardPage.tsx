@@ -145,7 +145,7 @@ export function KanbanBoardPage() {
     e.dataTransfer.effectAllowed = 'move'
   }
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>, targetStatus: TaskStatus) => {
+  const handleDrop = (e: DragEvent<HTMLElement>, targetStatus: TaskStatus) => {
     e.preventDefault()
     setDragOverCol(null)
     if (!canEditTasks) return

@@ -66,6 +66,11 @@ class SuggestedTask(BaseModel):
         default=None,
         description="Username of a workspace member best suited for the task, if any.",
     )
+    subtasks: List[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Likely smaller implementation steps shown as draft subtasks.",
+    )
 
 
 class TaskBreakdownResult(BaseModel):

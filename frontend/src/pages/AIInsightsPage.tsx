@@ -12,6 +12,7 @@ import {
 } from '../components/ui'
 import { useToast } from '../context/ToastContext'
 import { useWorkspace } from '../context/WorkspaceContext'
+import { MLInsightsPanel } from '../components/MLInsightsPanel'
 import { ApiError, api, fetchAllPages } from '../lib/api'
 import type {
   AnalyzeInsightsResponse,
@@ -40,8 +41,15 @@ export function AIInsightsPage() {
   const [analysisError, setAnalysisError] = useState('')
 
   const [question, setQuestion] = useState('')
-  const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
-  const [chatInteractionId, setChatInteractionId] = useState<string | null>(null)
+  const [chatHistory, setChatHistory] = useState<
+    {
+      role: 'user' | 'assistant'
+      text: string
+      provider?: 'claude' | 'rules'
+      model?: string
+      aiGenerated?: boolean
+    }[]
+  >([])
   const [asking, setAsking] = useState(false)
   const [chatError, setChatError] = useState('')
 
@@ -59,6 +67,11 @@ export function AIInsightsPage() {
       setSelectedWorkspaceId(String(activeWorkspaceId))
     }
   }, [activeWorkspaceId, selectedWorkspaceId])
+
+  useEffect(() => {
+    setChatHistory([])
+    setChatError('')
+  }, [selectedWorkspaceId, selectedProjectId])
 
   const statusQuery = useQuery({
     queryKey: ['insights', 'status'],
@@ -93,8 +106,6 @@ export function AIInsightsPage() {
       if (selectedProjectId) payload.project_id = Number(selectedProjectId)
       const data = await api.post<AnalyzeInsightsResponse>('/insights/analyze/', payload)
       setAnalysis(data)
-      setChatInteractionId(data.interaction_id || null)
-      setChatHistory([])
     } catch (err) {
       setAnalysisError(err instanceof ApiError ? err.message : 'Analysis failed.')
     } finally {
@@ -111,7 +122,10 @@ export function AIInsightsPage() {
     try {
       const payload: Record<string, unknown> = {
         question: trimmed,
-        previous_interaction_id: chatInteractionId,
+        history: chatHistory.slice(-10).map(({ role, text }) => ({
+          role,
+          content: text,
+        })),
       }
       if (selectedWorkspaceId) payload.workspace_id = Number(selectedWorkspaceId)
       if (selectedProjectId) payload.project_id = Number(selectedProjectId)
@@ -119,9 +133,14 @@ export function AIInsightsPage() {
       setChatHistory((prev) => [
         ...prev,
         { role: 'user', text: trimmed },
-        { role: 'assistant', text: data.answer },
+        {
+          role: 'assistant',
+          text: data.answer,
+          provider: data.provider,
+          model: data.model,
+          aiGenerated: data.ai_generated,
+        },
       ])
-      if (data.interaction_id) setChatInteractionId(data.interaction_id)
       setQuestion('')
     } catch (err) {
       setChatError(err instanceof ApiError ? err.message : 'Question failed.')
@@ -158,18 +177,30 @@ export function AIInsightsPage() {
       const chosen = breakdown.tasks.filter((_, idx) =>
         selectedTaskIndices.includes(idx),
       )
-      await Promise.all(
-        chosen.map((t) =>
-          api.post('/tasks/', {
-            project: breakdown.project.id,
-            title: t.title,
-            description: t.description,
-            priority: t.priority,
-            due_date: t.suggested_due_date,
-            assignee: t.suggested_assignee_id,
-          }),
-        ),
-      )
+      for (const task of chosen) {
+        const created = await api.post<{ id: number }>('/tasks/', {
+          project: breakdown.project.id,
+          title: task.title,
+          description: task.description,
+          priority: task.priority,
+          due_date: task.suggested_due_date,
+          assignee: task.suggested_assignee_id,
+        })
+        if (task.suggested_subtasks.length > 0) {
+          await Promise.all(
+            task.suggested_subtasks.map((title) =>
+              api.post('/tasks/', {
+                project: breakdown.project.id,
+                parent: created.id,
+                title,
+                priority: task.priority,
+                due_date: task.suggested_due_date,
+                assignee: task.suggested_assignee_id,
+              }),
+            ),
+          )
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['projects'] })
       queryClient.invalidateQueries({ queryKey: ['analytics'] })
@@ -205,11 +236,19 @@ export function AIInsightsPage() {
         </div>
 
         {statusInfo && (
-          <Badge tone={statusInfo.configured ? 'emerald' : 'amber'}>
-            {statusInfo.configured
-              ? `${statusInfo.model} · Ready`
-              : 'GEMINI_API_KEY not configured'}
-          </Badge>
+          <div className="flex flex-wrap gap-2">
+            <Badge tone={statusInfo.configured ? 'emerald' : 'amber'}>
+              {statusInfo.configured
+                ? `${statusInfo.model} · Ready`
+                : 'Gemini features unavailable'}
+            </Badge>
+            <Badge tone={statusInfo.assistant_configured ? 'emerald' : 'sky'}>
+              Assistant ·{' '}
+              {statusInfo.assistant_configured
+                ? `Claude · ${statusInfo.assistant_model}`
+                : 'rule-based fallback'}
+            </Badge>
+          </div>
         )}
       </div>
 
@@ -339,6 +378,12 @@ export function AIInsightsPage() {
                   <span className="mr-2 font-semibold">
                     {msg.role === 'user' ? 'You:' : 'TaskPilot AI:'}
                   </span>
+                  {msg.role === 'assistant' && msg.aiGenerated && (
+                    <Badge className="mr-2" tone="indigo">
+                      AI-generated ·{' '}
+                      {msg.provider === 'claude' ? `Claude · ${msg.model}` : 'rule-based'}
+                    </Badge>
+                  )}
                   {msg.text}
                 </div>
               ))}
@@ -362,13 +407,18 @@ export function AIInsightsPage() {
         </div>
       </Card>
 
+      <MLInsightsPanel
+        workspaceId={selectedWorkspaceId}
+        projectId={selectedProjectId}
+      />
+
       <Card className="space-y-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
             AI Task Breakdown
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Generate draft tasks for a project goal and review before saving.
+            Review next-step and likely subtask suggestions before adding them.
           </p>
         </div>
 
@@ -421,6 +471,14 @@ export function AIInsightsPage() {
               <div>
                 <h3 className="text-sm font-semibold">Plan for {breakdown.project.name}</h3>
                 <p className="text-xs text-slate-500">{breakdown.summary}</p>
+                <Badge
+                  className="mt-2"
+                  tone={breakdown.provider === 'rules' ? 'sky' : 'indigo'}
+                >
+                  {breakdown.provider === 'rules'
+                    ? 'Rule-based suggestions'
+                    : `AI-generated · ${breakdown.model}`}
+                </Badge>
               </div>
               <Button
                 size="sm"
@@ -455,6 +513,13 @@ export function AIInsightsPage() {
                       <Badge tone="sky">{t.priority}</Badge>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">{t.description}</p>
+                    {t.suggested_subtasks.length > 0 && (
+                      <ul className="mt-2 list-inside list-disc space-y-0.5 text-xs text-slate-500">
+                        {t.suggested_subtasks.map((subtask) => (
+                          <li key={subtask}>{subtask}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 </label>
               ))}

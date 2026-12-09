@@ -1,0 +1,43 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Python & virtual environments
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Databases
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Node / Frontend
+node_modules/
+dist/
+build/
+.vite/
+
+# Large ML artifacts and datasets
+*.pt
+*.pth
+*.h5
+*.onnx
+*.ckpt
+*.safetensors
+*.bin
+*.parquet
+*.feather
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

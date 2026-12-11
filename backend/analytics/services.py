@@ -5,6 +5,7 @@ from django.utils import timezone
 from projects.models import Project
 from tasks.models import Task
 from workspaces.models import Workspace, WorkspaceMembership
+from workspaces.permissions import accessible_projects_queryset
 
 
 def _compute_analytics_payload(tasks, projects, members):
@@ -14,6 +15,7 @@ def _compute_analytics_payload(tasks, projects, members):
     status_breakdown = {
         Task.Status.TODO: 0,
         Task.Status.IN_PROGRESS: 0,
+        Task.Status.REVIEW: 0,
         Task.Status.DONE: 0,
     }
     priority_breakdown = {
@@ -38,6 +40,7 @@ def _compute_analytics_payload(tasks, projects, members):
             "job_title": user.job_title or "Team Member",
             "todo": 0,
             "in_progress": 0,
+            "review": 0,
             "done": 0,
             "total": 0,
             "overdue": 0,
@@ -49,6 +52,7 @@ def _compute_analytics_payload(tasks, projects, members):
             "id": p.id,
             "name": p.name,
             "status": p.status,
+            "priority": p.priority,
             "due_date": p.due_date.isoformat() if p.due_date else None,
             "total_tasks": 0,
             "done_tasks": 0,
@@ -114,6 +118,7 @@ def _compute_analytics_payload(tasks, projects, members):
                     "job_title": task.assignee.job_title or "Team Member",
                     "todo": 0,
                     "in_progress": 0,
+                    "review": 0,
                     "done": 0,
                     "total": 0,
                     "overdue": 0,
@@ -175,6 +180,7 @@ def _compute_analytics_payload(tasks, projects, members):
         "total_tasks": total_tasks,
         "todo_tasks": status_breakdown[Task.Status.TODO],
         "in_progress_tasks": status_breakdown[Task.Status.IN_PROGRESS],
+        "review_tasks": status_breakdown[Task.Status.REVIEW],
         "completed_tasks": completed_tasks,
         "overdue_count": overdue_count,
         "due_soon_count": due_soon_count,
@@ -210,7 +216,9 @@ def build_workspace_overview(user, workspace_id=None):
 
     workspaces = list(workspaces_qs)
     projects = list(
-        Project.objects.filter(workspace__in=workspaces).select_related("workspace")
+        accessible_projects_queryset(user)
+        .filter(workspace__in=workspaces)
+        .select_related("workspace")
     )
     tasks = list(
         Task.objects.filter(project__in=projects)

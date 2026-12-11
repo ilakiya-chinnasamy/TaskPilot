@@ -250,7 +250,8 @@ export function ReportsPage() {
               <Legend />
               <Bar dataKey="todo" stackId="a" name="To Do" fill="#94a3b8" />
               <Bar dataKey="in_progress" stackId="a" name="In Progress" fill="#6366f1" />
-              <Bar dataKey="done" stackId="a" name="Done" fill="#10b981" />
+              <Bar dataKey="review" stackId="a" name="Review" fill="#f59e0b" />
+              <Bar dataKey="done" stackId="a" name="Completed" fill="#10b981" />
             </BarChart>
           </ResponsiveContainer>
         </div>

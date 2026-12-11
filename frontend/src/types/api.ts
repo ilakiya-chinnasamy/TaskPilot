@@ -1,6 +1,7 @@
 export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'viewer'
 export type ProjectStatus = 'planning' | 'in_progress' | 'completed'
-export type TaskStatus = 'todo' | 'in_progress' | 'done'
+export type ProjectPriority = 'low' | 'medium' | 'high'
+export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done'
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent'
 
 export interface User {
@@ -9,6 +10,16 @@ export interface User {
   email: string
   first_name: string
   last_name: string
+  full_name?: string
+  job_title: string
+}
+
+export interface SelectableUser {
+  id: number
+  username: string
+  first_name: string
+  last_name: string
+  full_name: string
   job_title: string
 }
 
@@ -54,11 +65,15 @@ export interface Project {
   name: string
   description: string
   status: ProjectStatus
+  priority: ProjectPriority
   start_date: string | null
   due_date: string | null
+  member_details: SelectableUser[]
+  restrict_to_members: boolean
   progress: number
   total_tasks: number
   done_tasks: number
+  pending_tasks: number
   created_by: number | null
   created_at: string
 }
@@ -69,6 +84,17 @@ export interface TaskSummary {
   status: TaskStatus
   priority: TaskPriority
   due_date: string | null
+}
+
+export interface TaskComment {
+  id: number
+  task: number
+  author: number | null
+  author_username: string | null
+  author_full_name: string
+  body: string
+  created_at: string
+  updated_at: string
 }
 
 export interface Task {
@@ -84,14 +110,17 @@ export interface Task {
   description: string
   status: TaskStatus
   priority: TaskPriority
+  start_date: string | null
   due_date: string | null
   estimated_hours: string | null
   assignee: number | null
   assignee_username: string | null
+  assignee_full_name: string | null
   created_by: number | null
   created_by_username: string | null
   subtasks_count: number
   completed_subtasks_count: number
+  comments_count: number
   completed_at: string | null
   created_at: string
 }
@@ -121,6 +150,7 @@ export interface AnalyticsTotals {
   total_tasks: number
   todo_tasks: number
   in_progress_tasks: number
+  review_tasks: number
   completed_tasks: number
   overdue_count: number
   due_soon_count: number
@@ -144,6 +174,7 @@ export interface MemberWorkloadStat {
   job_title: string
   todo: number
   in_progress: number
+  review: number
   done: number
   total: number
   overdue: number
@@ -201,7 +232,7 @@ export interface InsightsStatus {
   model: string
   assistant_configured: boolean
   assistant_model: string
-  assistant_provider: 'claude' | 'rules'
+  assistant_provider: 'gemini' | 'claude' | 'rules'
 }
 
 export interface AiInsightCard {
@@ -216,6 +247,9 @@ export interface AiInsightCard {
 export interface AnalyzeInsightsResponse {
   interaction_id: string
   model: string
+  provider?: string
+  ai_generated?: boolean
+  label?: string
   stats: Record<string, number>
   report: {
     health_score: number
@@ -227,7 +261,7 @@ export interface AnalyzeInsightsResponse {
 }
 
 export interface AskFollowupResponse {
-  provider: 'claude' | 'rules'
+  provider: 'gemini' | 'claude' | 'rules'
   model: string
   answer: string
   ai_generated: boolean
@@ -249,9 +283,60 @@ export interface TaskBreakdownResponse {
   model: string
   provider: 'gemini' | 'rules'
   ai_generated: boolean
+  label?: string
   project: { id: number; name: string }
   summary: string
   tasks: SuggestedTaskItem[]
+}
+
+export interface PlannedMilestone {
+  title: string
+  description: string
+  target_day_offset: number
+  target_date: string
+}
+
+export interface PlannedProjectTask {
+  title: string
+  description: string
+  priority: 'low' | 'medium' | 'high'
+  start_date: string | null
+  due_date: string | null
+  milestone_title: string | null
+  assignee_id: number | null
+  assignee_username: string | null
+  subtasks: string[]
+}
+
+export interface ProjectPlanPreviewResponse {
+  saved: false
+  interaction_id: string
+  model: string
+  provider: 'gemini'
+  ai_generated: boolean
+  label: string
+  workspace_id: number
+  project: {
+    name: string
+    description: string
+    priority: ProjectPriority
+    status: ProjectStatus
+    start_date: string
+    due_date: string
+    category: string
+    team_size: number
+  }
+  summary: string
+  milestones: PlannedMilestone[]
+  tasks: PlannedProjectTask[]
+  eligible_members: SelectableUser[]
+}
+
+export interface ProjectPlanApproveResponse {
+  saved: true
+  project: Project
+  created_tasks_count: number
+  created_subtasks_count: number
 }
 
 export interface DelayRiskItem {
@@ -311,14 +396,30 @@ export interface MLInsightsResponse {
   has_data: boolean
   minimum_data_message: string
   model_source: 'synthetic' | 'real'
+  is_baseline?: boolean
+  prediction_kind?: string
   model_name: string
+  model_version?: string
+  trained_at?: string | null
+  features?: string[]
+  usable_real_projects?: number
+  minimum_real_projects_required?: number
+  limitations?: string
   model_metrics: {
+    version?: string
+    trained_at?: string | null
     rows: number
+    train_rows?: number | null
+    test_rows?: number | null
+    split_strategy?: string | null
     cross_validation_folds: number
     accuracy: number
     precision_macro: number
     recall_macro: number
     f1_macro: number
+    roc_auc_ovr?: number | null
+    class_distribution?: Record<string, number>
+    features?: string[]
     candidate_comparison: Record<
       string,
       {

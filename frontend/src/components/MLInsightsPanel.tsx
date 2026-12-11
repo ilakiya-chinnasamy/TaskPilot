@@ -19,8 +19,8 @@ import type { MLInsightsResponse, WorkloadMoveProposal } from '../types/api'
 
 function sourceLabel(source: 'synthetic' | 'real') {
   return source === 'synthetic'
-    ? 'Model trained on synthetic data'
-    : 'Model trained on your data'
+    ? 'Baseline ML model (synthetic data)'
+    : 'Trained ML model (real project data)'
 }
 
 function sourceTone(source: 'synthetic' | 'real') {
@@ -131,18 +131,34 @@ export function MLInsightsPanel({
 
       {data && (
         <>
-          <div className="space-y-2 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/50">
+          <div className="space-y-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/50">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold">Model validation</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold">ML prediction (trained model)</p>
+                <Badge tone="indigo">
+                  v{data.model_version || data.model_metrics.version || '2.0.0'} ·{' '}
+                  {data.model_name.replaceAll('_', ' ')}
+                </Badge>
+              </div>
               <Badge tone={sourceTone(data.model_source)}>
                 {sourceLabel(data.model_source)}
               </Badge>
             </div>
+
             <div className="flex flex-wrap gap-2 text-xs">
               <Badge tone="slate">
-                {data.model_metrics.cross_validation_folds}-fold cross-validation ·{' '}
-                {data.model_metrics.rows} project snapshots
+                Dataset {data.model_metrics.rows} snapshots
+                {data.model_metrics.train_rows != null &&
+                data.model_metrics.test_rows != null
+                  ? ` (train ${data.model_metrics.train_rows} / test ${data.model_metrics.test_rows})`
+                  : ''}
               </Badge>
+              {data.model_metrics.split_strategy && (
+                <Badge tone="slate">
+                  Split: {data.model_metrics.split_strategy.replaceAll('_', ' ')} ·{' '}
+                  {data.model_metrics.cross_validation_folds}-fold CV
+                </Badge>
+              )}
               <Badge tone="slate">
                 Accuracy {Math.round(data.model_metrics.accuracy * 100)}%
               </Badge>
@@ -155,7 +171,39 @@ export function MLInsightsPanel({
               <Badge tone="slate">
                 Macro F1 {Math.round(data.model_metrics.f1_macro * 100)}%
               </Badge>
+              {data.model_metrics.roc_auc_ovr != null && (
+                <Badge tone="slate">
+                  ROC-AUC (OvR) {Math.round(data.model_metrics.roc_auc_ovr * 100)}%
+                </Badge>
+              )}
             </div>
+
+            {data.model_metrics.class_distribution &&
+              Object.keys(data.model_metrics.class_distribution).length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="font-medium">Class balance:</span>
+                  {Object.entries(data.model_metrics.class_distribution).map(
+                    ([label, count]) => (
+                      <Badge key={label} tone="slate" className="capitalize">
+                        {label}: {count}
+                      </Badge>
+                    ),
+                  )}
+                  {data.trained_at && (
+                    <span className="text-slate-500 dark:text-slate-400">
+                      · Trained {new Date(data.trained_at).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
+              )}
+
+            {(data.features ?? data.model_metrics.features)?.length ? (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-medium">Features:</span>{' '}
+                {(data.features ?? data.model_metrics.features ?? []).join(', ')}
+              </p>
+            ) : null}
+
             <div className="grid gap-2 text-xs sm:grid-cols-3">
               {Object.entries(data.model_metrics.candidate_comparison).map(
                 ([name, metrics]) => (
@@ -176,20 +224,31 @@ export function MLInsightsPanel({
                 ),
               )}
             </div>
-            {data.model_source === 'synthetic' && (
-              <p className="text-xs text-amber-700 dark:text-amber-300">
-                Synthetic labels are heuristic, not observed delivery outcomes.
-                These metrics measure reproduction of synthetic labels and do not
-                estimate real-world accuracy.
+
+            <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              <p className="font-semibold">Model limitations &amp; data requirements</p>
+              <p className="mt-0.5">
+                {data.limitations ||
+                  'Synthetic labels are heuristic, not observed delivery outcomes. Measured metrics apply only to the evaluation split and do not guarantee real-world accuracy.'}
               </p>
-            )}
+              {data.usable_real_projects !== undefined &&
+                data.minimum_real_projects_required !== undefined && (
+                  <p className="mt-1">
+                    Usable completed historical projects in workspace DB:{' '}
+                    <strong>
+                      {data.usable_real_projects}/{data.minimum_real_projects_required}
+                    </strong>{' '}
+                    required to transition off the synthetic baseline.
+                  </p>
+                )}
+            </div>
           </div>
           {!data.has_data ? null : (
             <>
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">Project delay risk</h3>
-              <Badge tone="slate">Workload formula · not ML</Badge>
+              <Badge tone="indigo">ML prediction (trained model)</Badge>
             </div>
             {data.delay_risks.length === 0 ? (
               <p className="text-sm text-slate-500">No projects match this filter.</p>
@@ -237,9 +296,7 @@ export function MLInsightsPanel({
           <section className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">Do this first</h3>
-              <Badge tone={sourceTone(data.model_source)}>
-                {sourceLabel(data.model_source)}
-              </Badge>
+              <Badge tone="slate">Heuristic priority score · not ML</Badge>
             </div>
             {data.prioritized_tasks.length === 0 ? (
               <p className="text-sm text-slate-500">No open tasks to rank.</p>
@@ -272,9 +329,7 @@ export function MLInsightsPanel({
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge tone="indigo">Score {task.score}/100</Badge>
-                      <Badge tone={sourceTone(task.model_source)}>
-                        {sourceLabel(task.model_source)}
-                      </Badge>
+                      <Badge tone="slate">Heuristic score</Badge>
                     </div>
                   </li>
                 ))}
@@ -339,9 +394,7 @@ export function MLInsightsPanel({
           <section className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">Suggested task moves</h3>
-              <Badge tone={sourceTone(data.model_source)}>
-                {sourceLabel(data.model_source)}
-              </Badge>
+              <Badge tone="slate">Heuristic workload balancer · not ML</Badge>
             </div>
             <p className="text-xs text-slate-500">
               Suggestions never change assignments automatically. Accept uses the task

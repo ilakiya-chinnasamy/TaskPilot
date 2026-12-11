@@ -229,7 +229,8 @@ export function ListViewPage() {
             { value: '', label: 'All statuses' },
             { value: 'todo', label: 'To Do' },
             { value: 'in_progress', label: 'In Progress' },
-            { value: 'done', label: 'Done' },
+            { value: 'review', label: 'Review' },
+            { value: 'done', label: 'Completed' },
           ]}
         />
         <Select
@@ -269,7 +270,8 @@ export function ListViewPage() {
               { value: '', label: 'Set status...' },
               { value: 'todo', label: 'To Do' },
               { value: 'in_progress', label: 'In Progress' },
-              { value: 'done', label: 'Done' },
+              { value: 'review', label: 'Review' },
+              { value: 'done', label: 'Completed' },
             ]}
           />
           <Select

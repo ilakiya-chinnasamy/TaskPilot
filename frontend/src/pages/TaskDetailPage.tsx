@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckSquare, Lock, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, CheckSquare, Lock, MessageSquare, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
@@ -12,6 +12,7 @@ import {
   PageSkeleton,
   Select,
 } from '../components/ui'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useWorkspace } from '../context/WorkspaceContext'
 import { ApiError, api, fetchAllPages } from '../lib/api'
@@ -21,15 +22,24 @@ import {
   STATUS_LABELS,
   STATUS_TONES,
   formatDate,
+  formatUserDisplayName,
 } from '../lib/formatters'
-import type { ActivityItem, Task, TaskPriority, TaskStatus } from '../types/api'
+import type {
+  ActivityItem,
+  Project,
+  Task,
+  TaskComment,
+  TaskPriority,
+  TaskStatus,
+} from '../types/api'
 
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const { showToast } = useToast()
-  const { activeWorkspace, canEditTasks } = useWorkspace()
+  const { activeWorkspace, canEditTasks, canManageProjects } = useWorkspace()
 
   const taskQuery = useQuery({
     queryKey: ['task', taskId],
@@ -39,9 +49,21 @@ export function TaskDetailPage() {
 
   const task = taskQuery.data
 
+  const projectQuery = useQuery({
+    queryKey: ['project', task?.project],
+    queryFn: () => api.get<Project>(`/projects/${task?.project}/`),
+    enabled: Boolean(task?.project),
+  })
+
   const subtasksQuery = useQuery({
     queryKey: ['tasks', 'subtasks', taskId],
     queryFn: () => fetchAllPages<Task>(`/tasks/?parent=${taskId}`),
+    enabled: Boolean(taskId),
+  })
+
+  const commentsQuery = useQuery({
+    queryKey: ['tasks', 'comments', taskId],
+    queryFn: () => api.get<TaskComment[]>(`/tasks/${taskId}/comments/`),
     enabled: Boolean(taskId),
   })
 
@@ -62,10 +84,12 @@ export function TaskDetailPage() {
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<TaskStatus>('todo')
   const [priority, setPriority] = useState<TaskPriority>('medium')
+  const [startDate, setStartDate] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [estimatedHours, setEstimatedHours] = useState('')
   const [assignee, setAssignee] = useState('')
   const [subtaskTitle, setSubtaskTitle] = useState('')
+  const [commentBody, setCommentBody] = useState('')
   const [selectedBlockerId, setSelectedBlockerId] = useState('')
 
   useEffect(() => {
@@ -74,6 +98,7 @@ export function TaskDetailPage() {
     setDescription(task.description)
     setStatus(task.status)
     setPriority(task.priority)
+    setStartDate(task.start_date || '')
     setDueDate(task.due_date || '')
     setEstimatedHours(task.estimated_hours || '')
     setAssignee(task.assignee ? String(task.assignee) : '')
@@ -154,6 +179,39 @@ export function TaskDetailPage() {
     },
   })
 
+  const addCommentMutation = useMutation({
+    mutationFn: () =>
+      api.post<TaskComment>(`/tasks/${taskId}/comments/`, {
+        body: commentBody.trim(),
+      }),
+    onSuccess: () => {
+      setCommentBody('')
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'comments', taskId] })
+      queryClient.invalidateQueries({ queryKey: ['activity'] })
+      showToast('Comment added.', 'success')
+    },
+    onError: (err) => {
+      showToast(
+        err instanceof ApiError ? err.message : 'Could not add comment.',
+        'error',
+      )
+    },
+  })
+
+  const deleteCommentMutation = useMutation({
+    mutationFn: (commentId: number) =>
+      api.delete(`/tasks/${taskId}/comments/${commentId}/`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'comments', taskId] })
+    },
+    onError: (err) => {
+      showToast(
+        err instanceof ApiError ? err.message : 'Could not delete comment.',
+        'error',
+      )
+    },
+  })
+
   const handleSaveDetails = (e: FormEvent) => {
     e.preventDefault()
     if (!title.trim()) return
@@ -162,6 +220,7 @@ export function TaskDetailPage() {
       description,
       status,
       priority,
+      start_date: startDate || null,
       due_date: dueDate || null,
       estimated_hours: estimatedHours ? Number(estimatedHours) : null,
       assignee: assignee ? Number(assignee) : null,
@@ -196,8 +255,9 @@ export function TaskDetailPage() {
     )
   }
 
-  const members = activeWorkspace?.members ?? []
+  const members = projectQuery.data?.member_details ?? activeWorkspace?.members ?? []
   const subtasks = subtasksQuery.data ?? []
+  const comments = commentsQuery.data ?? []
   const candidateBlockers = (workspaceTasksQuery.data ?? []).filter(
     (t) => t.id !== task.id && !task.blocked_by.includes(t.id),
   )
@@ -302,7 +362,8 @@ export function TaskDetailPage() {
                   options={[
                     { value: 'todo', label: 'To Do' },
                     { value: 'in_progress', label: 'In Progress' },
-                    { value: 'done', label: 'Done' },
+                    { value: 'review', label: 'Review' },
+                    { value: 'done', label: 'Completed' },
                   ]}
                 />
                 <Select
@@ -319,7 +380,7 @@ export function TaskDetailPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                 <Select
                   label="Assignee"
                   value={assignee}
@@ -329,9 +390,16 @@ export function TaskDetailPage() {
                     { value: '', label: 'Unassigned' },
                     ...members.map((m) => ({
                       value: String(m.id),
-                      label: `@${m.username}`,
+                      label: formatUserDisplayName(m),
                     })),
                   ]}
+                />
+                <Input
+                  label="Start date"
+                  type="date"
+                  value={startDate}
+                  disabled={!canEditTasks}
+                  onChange={(e) => setStartDate(e.target.value)}
                 />
                 <Input
                   label="Due date"
@@ -433,6 +501,83 @@ export function TaskDetailPage() {
                   </div>
                 ))}
               </div>
+            )}
+          </Card>
+
+          <Card>
+            <div className="mb-4 flex items-center gap-2">
+              <MessageSquare className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Comments ({comments.length})
+              </h2>
+            </div>
+
+            {canEditTasks && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (commentBody.trim()) addCommentMutation.mutate()
+                }}
+                className="mb-4 flex gap-2"
+              >
+                <input
+                  type="text"
+                  placeholder="Write a comment..."
+                  value={commentBody}
+                  onChange={(e) => setCommentBody(e.target.value)}
+                  className="h-9 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={addCommentMutation.isPending}
+                  disabled={!commentBody.trim()}
+                >
+                  Comment
+                </Button>
+              </form>
+            )}
+
+            {comments.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                No comments yet.
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {comments.map((comment) => {
+                  const canDeleteComment =
+                    canManageProjects || (canEditTasks && comment.author === user?.id)
+                  return (
+                    <li
+                      key={comment.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/40"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {comment.author_full_name
+                            ? `${comment.author_full_name} (@${comment.author_username})`
+                            : `@${comment.author_username || 'user'}`}
+                        </span>
+                        <div className="flex items-center gap-2 text-slate-400">
+                          <span>{formatDate(comment.created_at)}</span>
+                          {canDeleteComment && (
+                            <button
+                              type="button"
+                              onClick={() => deleteCommentMutation.mutate(comment.id)}
+                              className="text-rose-600 hover:underline dark:text-rose-400"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="mt-1.5 whitespace-pre-wrap text-slate-700 dark:text-slate-300">
+                        {comment.body}
+                      </p>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
           </Card>
         </div>

@@ -12,6 +12,7 @@ import {
 } from '../components/ui'
 import { useToast } from '../context/ToastContext'
 import { useWorkspace } from '../context/WorkspaceContext'
+import { AIProjectPlannerPanel } from '../components/AIProjectPlannerPanel'
 import { MLInsightsPanel } from '../components/MLInsightsPanel'
 import { ApiError, api, fetchAllPages } from '../lib/api'
 import type {
@@ -45,7 +46,7 @@ export function AIInsightsPage() {
     {
       role: 'user' | 'assistant'
       text: string
-      provider?: 'claude' | 'rules'
+      provider?: 'gemini' | 'claude' | 'rules'
       model?: string
       aiGenerated?: boolean
     }[]
@@ -245,7 +246,7 @@ export function AIInsightsPage() {
             <Badge tone={statusInfo.assistant_configured ? 'emerald' : 'sky'}>
               Assistant ·{' '}
               {statusInfo.assistant_configured
-                ? `Claude · ${statusInfo.assistant_model}`
+                ? `Gemini · ${statusInfo.assistant_model}`
                 : 'rule-based fallback'}
             </Badge>
           </div>
@@ -291,6 +292,11 @@ export function AIInsightsPage() {
 
         {report && stats && (
           <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="indigo">
+                Gemini recommendation (generated) · {analysis?.model}
+              </Badge>
+            </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
                 <p className="text-xs text-slate-500">Health Score</p>
@@ -379,9 +385,13 @@ export function AIInsightsPage() {
                     {msg.role === 'user' ? 'You:' : 'TaskPilot AI:'}
                   </span>
                   {msg.role === 'assistant' && msg.aiGenerated && (
-                    <Badge className="mr-2" tone="indigo">
-                      AI-generated ·{' '}
-                      {msg.provider === 'claude' ? `Claude · ${msg.model}` : 'rule-based'}
+                    <Badge
+                      className="mr-2"
+                      tone={msg.provider === 'rules' ? 'sky' : 'indigo'}
+                    >
+                      {msg.provider === 'rules'
+                        ? 'Rule-based fallback'
+                        : `Gemini recommendation (generated) · ${msg.model}`}
                     </Badge>
                   )}
                   {msg.text}
@@ -406,6 +416,8 @@ export function AIInsightsPage() {
           </form>
         </div>
       </Card>
+
+      <AIProjectPlannerPanel workspaceId={selectedWorkspaceId} />
 
       <MLInsightsPanel
         workspaceId={selectedWorkspaceId}
@@ -477,7 +489,7 @@ export function AIInsightsPage() {
                 >
                   {breakdown.provider === 'rules'
                     ? 'Rule-based suggestions'
-                    : `AI-generated · ${breakdown.model}`}
+                    : `Gemini recommendation (generated) · ${breakdown.model}`}
                 </Badge>
               </div>
               <Button

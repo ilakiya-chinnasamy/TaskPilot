@@ -1,57 +1,82 @@
 {
+  "version": "2.0.0",
+  "trained_at": "2026-12-10T10:38:42.276763+00:00",
   "source": "synthetic",
+  "is_baseline": true,
   "model": "random_forest",
+  "features": [
+    "completion_ratio",
+    "overdue_tasks",
+    "remaining_tasks_vs_days_left",
+    "dependency_load",
+    "blocked_tasks",
+    "task_velocity_recent_days",
+    "team_size",
+    "high_priority_backlog",
+    "avg_task_age_days",
+    "min_days_to_task_due",
+    "max_assignee_open_tasks",
+    "subtask_completion_ratio",
+    "comment_activity_recent_days"
+  ],
   "rows": 800,
+  "dataset_size": 800,
+  "train_rows": 640,
+  "test_rows": 160,
+  "split_strategy": "time_based_80_20",
   "cross_validation_folds": 5,
+  "usable_real_projects": null,
   "class_distribution": {
-    "low": 346,
-    "medium": 374,
-    "high": 80
+    "low": 332,
+    "medium": 382,
+    "high": 86
   },
   "candidate_comparison": {
     "logistic_regression": {
-      "accuracy": 0.7437,
-      "precision_macro": 0.6903,
-      "recall_macro": 0.7591,
-      "f1_macro": 0.7015
+      "accuracy": 0.7203,
+      "precision_macro": 0.6746,
+      "recall_macro": 0.7201,
+      "f1_macro": 0.6858
     },
     "random_forest": {
-      "accuracy": 0.775,
-      "precision_macro": 0.7175,
-      "recall_macro": 0.7376,
-      "f1_macro": 0.725
+      "accuracy": 0.7422,
+      "precision_macro": 0.7073,
+      "recall_macro": 0.7218,
+      "f1_macro": 0.7106
     },
     "gradient_boosting": {
-      "accuracy": 0.78,
-      "precision_macro": 0.7349,
-      "recall_macro": 0.659,
-      "f1_macro": 0.6784
+      "accuracy": 0.7406,
+      "precision_macro": 0.7266,
+      "recall_macro": 0.6728,
+      "f1_macro": 0.6899
     }
   },
-  "accuracy": 0.775,
-  "precision_macro": 0.7181,
-  "recall_macro": 0.7376,
-  "f1_macro": 0.7268,
+  "accuracy": 0.6875,
+  "precision_macro": 0.6011,
+  "recall_macro": 0.6599,
+  "f1_macro": 0.6121,
+  "roc_auc_ovr": 0.8417,
   "confusion_matrix": [
     [
-      294,
-      52,
+      41,
+      11,
       0
     ],
     [
-      56,
-      276,
-      42
+      13,
+      62,
+      20
     ],
     [
       0,
-      30,
-      50
+      6,
+      7
     ]
   ],
   "confusion_matrix_labels": [
     "low",
     "medium",
     "high"
-  ]
+  ],
+  "limitations": "Baseline model trained on synthetic project snapshots because fewer than 30 completed, dated real projects with >= 2 risk classes exist in the database. Synthetic metrics do not estimate real-world accuracy; collect completed historical projects with start/due dates and task completion timestamps to train on real data."
 }

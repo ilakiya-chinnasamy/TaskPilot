@@ -2,7 +2,8 @@ from collections import deque
 
 from rest_framework import serializers
 
-from .models import Task
+from workspaces.permissions import user_can_access_project
+from .models import Task, TaskComment
 
 
 class TaskSummarySerializer(serializers.ModelSerializer):
@@ -11,17 +12,51 @@ class TaskSummarySerializer(serializers.ModelSerializer):
         fields = ["id", "title", "status", "priority", "due_date"]
 
 
+class TaskCommentSerializer(serializers.ModelSerializer):
+    author_username = serializers.CharField(
+        source="author.username", read_only=True, default=None
+    )
+    author_full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TaskComment
+        fields = [
+            "id",
+            "task",
+            "author",
+            "author_username",
+            "author_full_name",
+            "body",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "task", "author", "created_at", "updated_at"]
+
+    def get_author_full_name(self, obj):
+        if not obj.author:
+            return ""
+        return obj.author.get_full_name().strip()
+
+    def validate_body(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Comment cannot be empty.")
+        return cleaned
+
+
 class TaskSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
     workspace_id = serializers.IntegerField(source="project.workspace_id", read_only=True)
     assignee_username = serializers.CharField(
         source="assignee.username", read_only=True, default=None
     )
+    assignee_full_name = serializers.SerializerMethodField()
     created_by_username = serializers.CharField(
         source="created_by.username", read_only=True, default=None
     )
     subtasks_count = serializers.SerializerMethodField()
     completed_subtasks_count = serializers.SerializerMethodField()
+    comments_count = serializers.SerializerMethodField()
     blocked_by_details = TaskSummarySerializer(
         source="blocked_by", many=True, read_only=True
     )
@@ -42,18 +77,32 @@ class TaskSerializer(serializers.ModelSerializer):
             "description",
             "status",
             "priority",
+            "start_date",
             "due_date",
             "estimated_hours",
             "assignee",
             "assignee_username",
+            "assignee_full_name",
             "created_by",
             "created_by_username",
             "subtasks_count",
             "completed_subtasks_count",
+            "comments_count",
             "completed_at",
             "created_at",
         ]
         read_only_fields = ["created_by", "completed_at"]
+
+    def get_assignee_full_name(self, obj):
+        if not obj.assignee:
+            return None
+        return obj.assignee.get_full_name().strip() or obj.assignee.username
+
+    def get_comments_count(self, obj):
+        prefetched = getattr(obj, "_prefetched_objects_cache", {}).get("comments")
+        if prefetched is not None:
+            return len(prefetched)
+        return obj.comments.count()
 
     def get_subtasks_count(self, obj):
         prefetched = getattr(obj, "_prefetched_objects_cache", {}).get("subtasks")
@@ -114,14 +163,31 @@ class TaskSerializer(serializers.ModelSerializer):
 
         if old and project != old.project:
             raise serializers.ValidationError({"project": "Project cannot change."})
-        if not members.filter(pk=user.pk).exists():
+        if not user_can_access_project(user, project):
             raise serializers.ValidationError({"project": "You are not a member."})
 
-        assignee = attrs.get("assignee", old.assignee if old else None)
-        if assignee and not members.filter(pk=assignee.pk).exists():
+        start_date = attrs.get("start_date", old.start_date if old else None)
+        due_date = attrs.get("due_date", old.due_date if old else None)
+        if start_date and due_date and start_date > due_date:
             raise serializers.ValidationError(
-                {"assignee": "Assignee is not a member."}
+                {"due_date": "Due date cannot be earlier than start date."}
             )
+
+        assignee = attrs.get("assignee", old.assignee if old else None)
+        if assignee:
+            if not assignee.is_active or not assignee.has_usable_password():
+                raise serializers.ValidationError(
+                    {"assignee": "Assignee is not an active, login-capable user."}
+                )
+            if project.restrict_to_members:
+                if not project.members.filter(pk=assignee.pk).exists():
+                    raise serializers.ValidationError(
+                        {"assignee": "Assignee must be a member of this project."}
+                    )
+            elif not members.filter(pk=assignee.pk).exists():
+                raise serializers.ValidationError(
+                    {"assignee": "Assignee is not a member."}
+                )
 
         parent = attrs.get("parent", old.parent if old else None)
         if parent is not None:

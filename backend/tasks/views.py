@@ -10,10 +10,15 @@ from rest_framework.response import Response
 from activity.models import Activity
 from notifications.models import Notification
 from notifications.services import sync_due_soon_for_task
-from workspaces.permissions import TASK_WRITE_ROLES, get_workspace_role
-from .models import Task
+from workspaces.permissions import (
+    ADMIN_ROLES,
+    TASK_WRITE_ROLES,
+    accessible_projects_queryset,
+    get_workspace_role,
+)
+from .models import Task, TaskComment
 from .permissions import TaskPermission
-from .serializers import BulkTaskUpdateSerializer, TaskSerializer
+from .serializers import BulkTaskUpdateSerializer, TaskCommentSerializer, TaskSerializer
 
 
 class TaskFilter(django_filters.FilterSet):
@@ -70,7 +75,9 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return (
-            Task.objects.filter(project__workspace__members=self.request.user)
+            Task.objects.filter(
+                project__in=accessible_projects_queryset(self.request.user)
+            )
             .select_related(
                 "project",
                 "project__workspace",
@@ -78,15 +85,15 @@ class TaskViewSet(viewsets.ModelViewSet):
                 "created_by",
                 "parent",
             )
-            .prefetch_related("blocked_by", "subtasks")
+            .prefetch_related("blocked_by", "subtasks", "comments__author")
             .distinct()
         )
 
-    def _log(self, task, verb):
+    def _log(self, task, message):
         Activity.log(
             task.project.workspace,
             self.request.user,
-            f"{verb} task: {task.title}",
+            message,
         )
 
     def _notify_assignee(self, task):
@@ -113,26 +120,86 @@ class TaskViewSet(viewsets.ModelViewSet):
                 )[:255],
             )
 
+    def _record_task_changes(self, task, old_assignee, old_status):
+        if task.status != old_status:
+            self._log(
+                task,
+                f"Moved task '{task.title}' to {task.get_status_display()}",
+            )
+            self._notify_status_change(task)
+        if task.assignee != old_assignee:
+            if task.assignee:
+                self._log(
+                    task,
+                    f"Assigned task '{task.title}' to @{task.assignee.username}",
+                )
+                self._notify_assignee(task)
+            else:
+                self._log(task, f"Unassigned task '{task.title}'")
+        if task.status == old_status and task.assignee == old_assignee:
+            self._log(task, f"Updated task: {task.title}")
+
     def perform_create(self, serializer):
         task = serializer.save(created_by=self.request.user)
-        self._log(task, "Created")
-        self._notify_assignee(task)
+        self._log(task, f"Created task: {task.title}")
+        if task.assignee:
+            self._log(
+                task,
+                f"Assigned task '{task.title}' to @{task.assignee.username}",
+            )
+            self._notify_assignee(task)
         sync_due_soon_for_task(task)
 
     def perform_update(self, serializer):
         old_assignee = serializer.instance.assignee
         old_status = serializer.instance.status
         task = serializer.save()
-        self._log(task, "Updated")
-        if task.assignee != old_assignee:
-            self._notify_assignee(task)
-        if task.status != old_status:
-            self._notify_status_change(task)
+        self._record_task_changes(task, old_assignee, old_status)
         sync_due_soon_for_task(task)
 
     def perform_destroy(self, instance):
-        self._log(instance, "Deleted")
+        self._log(instance, f"Deleted task: {instance.title}")
         instance.delete()
+
+    @action(detail=True, methods=["get", "post"])
+    def comments(self, request, pk=None):
+        task = self.get_object()
+        if request.method == "GET":
+            comments = task.comments.select_related("author").all()
+            return Response(TaskCommentSerializer(comments, many=True).data)
+
+        serializer = TaskCommentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        comment = serializer.save(task=task, author=request.user)
+        self._log(task, f"Commented on task '{task.title}'")
+
+        recipients = set()
+        if task.assignee and task.assignee != request.user:
+            recipients.add(task.assignee)
+        if task.created_by and task.created_by != request.user:
+            recipients.add(task.created_by)
+        for recipient in recipients:
+            Notification.objects.create(
+                user=recipient,
+                task=task,
+                message=f"@{request.user.username} commented on '{task.title}'"[:255],
+            )
+        return Response(
+            TaskCommentSerializer(comment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["delete"], url_path=r"comments/(?P<comment_id>\d+)")
+    def delete_comment(self, request, pk=None, comment_id=None):
+        task = self.get_object()
+        comment = task.comments.filter(pk=comment_id).first()
+        if not comment:
+            raise NotFound("Comment not found.")
+        role = get_workspace_role(request.user, task.project.workspace)
+        if role not in ADMIN_ROLES and comment.author_id != request.user.id:
+            raise PermissionDenied("You can only delete your own comments.")
+        comment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["post"])
     def bulk_update(self, request):
@@ -171,11 +238,7 @@ class TaskViewSet(viewsets.ModelViewSet):
                 )
                 serializer.is_valid(raise_exception=True)
                 saved = serializer.save()
-                self._log(saved, "Updated")
-                if saved.assignee != old_assignee:
-                    self._notify_assignee(saved)
-                if saved.status != old_status:
-                    self._notify_status_change(saved)
+                self._record_task_changes(saved, old_assignee, old_status)
                 sync_due_soon_for_task(saved)
                 updated_tasks.append(serializer.data)
 

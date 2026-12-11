@@ -1,15 +1,23 @@
 import type { BadgeTone } from '../components/ui'
-import type { ProjectStatus, TaskPriority, TaskStatus, WorkspaceRole } from '../types/api'
+import type {
+  ProjectPriority,
+  ProjectStatus,
+  TaskPriority,
+  TaskStatus,
+  WorkspaceRole,
+} from '../types/api'
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To Do',
   in_progress: 'In Progress',
-  done: 'Done',
+  review: 'Review',
+  done: 'Completed',
 }
 
 export const STATUS_TONES: Record<TaskStatus, BadgeTone> = {
   todo: 'slate',
   in_progress: 'indigo',
+  review: 'amber',
   done: 'emerald',
 }
 
@@ -25,6 +33,18 @@ export const PRIORITY_TONES: Record<TaskPriority, BadgeTone> = {
   medium: 'sky',
   high: 'amber',
   urgent: 'rose',
+}
+
+export const PROJECT_PRIORITY_LABELS: Record<ProjectPriority, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+}
+
+export const PROJECT_PRIORITY_TONES: Record<ProjectPriority, BadgeTone> = {
+  low: 'slate',
+  medium: 'sky',
+  high: 'amber',
 }
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
@@ -64,4 +84,31 @@ export function isOverdueDate(
   if (!dueDate || status === 'done') return false
   const todayStr = new Date().toISOString().slice(0, 10)
   return dueDate < todayStr
+}
+
+export function getUserInitials(user: {
+  username?: string | null
+  first_name?: string | null
+  last_name?: string | null
+  full_name?: string | null
+}): string {
+  const full = (user.full_name || `${user.first_name || ''} ${user.last_name || ''}`).trim()
+  if (full) {
+    const parts = full.split(/\s+/).filter(Boolean)
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+    }
+    return parts[0].slice(0, 2).toUpperCase()
+  }
+  return (user.username || 'U').slice(0, 2).toUpperCase()
+}
+
+export function formatUserDisplayName(user: {
+  username: string
+  first_name?: string | null
+  last_name?: string | null
+  full_name?: string | null
+}): string {
+  const full = (user.full_name || `${user.first_name || ''} ${user.last_name || ''}`).trim()
+  return full ? `${full} (@${user.username})` : `@${user.username}`
 }

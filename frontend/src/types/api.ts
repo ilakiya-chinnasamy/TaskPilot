@@ -12,6 +12,7 @@ export interface User {
   last_name: string
   full_name?: string
   job_title: string
+  is_client: boolean
 }
 
 export interface SelectableUser {
@@ -68,6 +69,13 @@ export interface Project {
   priority: ProjectPriority
   start_date: string | null
   due_date: string | null
+  milestones: Array<{
+    title: string
+    description: string
+    target_date: string | null
+  }>
+  show_risk_to_client: boolean
+  share_task_list_with_client: boolean
   member_details: SelectableUser[]
   restrict_to_members: boolean
   progress: number
@@ -75,6 +83,45 @@ export interface Project {
   done_tasks: number
   pending_tasks: number
   created_by: number | null
+  created_at: string
+}
+
+export interface ClientProject {
+  id: number
+  name: string
+  description: string
+  status: ProjectStatus
+  due_date: string | null
+  progress_percent: number
+  task_counts: Record<TaskStatus, number>
+  milestones: Array<{
+    title: string
+    description: string
+    target_date: string | null
+  }>
+  delay_risk?: {
+    level: 'low' | 'medium' | 'high'
+    reason: string
+  }
+  client_updates: Array<{
+    id: number
+    title: string
+    message: string
+    created_at: string
+  }>
+  tasks?: Array<{
+    title: string
+    status: TaskStatus
+    due_date: string | null
+  }>
+}
+
+export interface ProjectClientAccess {
+  id: number
+  user: number
+  username: string
+  email: string
+  full_name: string
   created_at: string
 }
 

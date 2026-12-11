@@ -75,6 +75,17 @@ class ApprovedPlanTaskSerializer(serializers.Serializer):
         return attrs
 
 
+class ApprovedPlanMilestoneSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=150, trim_whitespace=True)
+    description = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=1000,
+    )
+    target_date = serializers.DateField(required=False, allow_null=True)
+
+
 class ProjectPlanApproveRequestSerializer(serializers.Serializer):
     workspace_id = serializers.IntegerField(min_value=1)
     name = serializers.CharField(max_length=150, trim_whitespace=True)
@@ -93,6 +104,12 @@ class ProjectPlanApproveRequestSerializer(serializers.Serializer):
         child=serializers.IntegerField(min_value=1),
         required=False,
         default=list,
+    )
+    milestones = ApprovedPlanMilestoneSerializer(
+        many=True,
+        required=False,
+        default=list,
+        max_length=10,
     )
     tasks = serializers.ListField(
         child=ApprovedPlanTaskSerializer(),

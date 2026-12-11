@@ -35,6 +35,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const unreadCount = unreadData?.unread_count ?? 0
 
   const navItems = [
+    { to: '/client-portal', label: 'Client Portal', icon: LayoutDashboard },
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/workspaces', label: 'Workspaces', icon: Briefcase },
     { to: '/projects', label: 'Projects', icon: FolderKanban },
@@ -52,6 +53,11 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     { to: '/ai-insights', label: 'AI Insights', icon: Sparkles },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]
+  const visibleNavItems = user?.is_client
+    ? navItems.filter((item) =>
+        ['/client-portal', '/notifications'].includes(item.to),
+      )
+    : navItems.filter((item) => item.to !== '/client-portal')
 
   const handleLogout = async () => {
     await logout()
@@ -67,7 +73,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               TP
             </div>
             <div>
-              <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
+              <p className="text-sm font-bold tracking-tight text-indigo-700 dark:text-white">
                 TaskPilot
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -86,7 +92,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
         </div>
 
         <nav aria-label="Main navigation" className="space-y-1">
-          {navItems.map(({ to, label, icon: Icon, badge }) => (
+          {visibleNavItems.map(({ to, label, icon: Icon, badge }) => (
             <NavLink
               key={to}
               to={to}
@@ -100,7 +106,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               }
             >
               <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="h-4 w-4 shrink-0 text-indigo-600" />
                 {label}
               </span>
               {badge !== undefined && (

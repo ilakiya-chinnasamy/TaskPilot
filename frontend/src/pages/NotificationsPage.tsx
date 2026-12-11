@@ -12,11 +12,13 @@ import {
   PageSkeleton,
 } from '../components/ui'
 import { useToast } from '../context/ToastContext'
+import { useAuth } from '../context/AuthContext'
 import { ApiError, api, fetchAllPages } from '../lib/api'
 import { formatDate } from '../lib/formatters'
 import type { NotificationItem } from '../types/api'
 
 export function NotificationsPage() {
+  const { user } = useAuth()
   const { showToast } = useToast()
   const queryClient = useQueryClient()
   const [filterUnread, setFilterUnread] = useState(false)
@@ -83,7 +85,9 @@ export function NotificationsPage() {
             Notifications
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Assignments, status changes, workspace invites, and approaching due dates.
+            {user?.is_client
+              ? 'Client-facing updates for projects shared with you.'
+              : 'Assignments, status changes, workspace invites, and approaching due dates.'}
           </p>
         </div>
 
@@ -130,7 +134,11 @@ export function NotificationsPage() {
         <EmptyState
           icon={<Bell className="h-6 w-6" />}
           title={filterUnread ? 'No unread notifications' : 'All caught up'}
-          description="You will see alerts here when tasks are assigned, updated, or due soon."
+          description={
+            user?.is_client
+              ? 'Your project team will notify you when they post a client update.'
+              : 'You will see alerts here when tasks are assigned, updated, or due soon.'
+          }
         />
       ) : (
         <Card className="divide-y divide-slate-200 p-0 dark:divide-slate-800">

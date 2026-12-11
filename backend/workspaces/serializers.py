@@ -31,9 +31,7 @@ class WorkspaceMemberSerializer(serializers.ModelSerializer):
 
 class WorkspaceSerializer(serializers.ModelSerializer):
     owner = UserSerializer(read_only=True)
-    members = WorkspaceMemberSerializer(
-        source="memberships", many=True, read_only=True
-    )
+    members = serializers.SerializerMethodField()
     my_role = serializers.SerializerMethodField()
     projects_count = serializers.SerializerMethodField()
 
@@ -54,6 +52,10 @@ class WorkspaceSerializer(serializers.ModelSerializer):
         if not request or not request.user.is_authenticated:
             return None
         return get_workspace_role(request.user, obj)
+
+    def get_members(self, obj):
+        memberships = obj.memberships.exclude(role=WorkspaceMembership.Role.CLIENT)
+        return WorkspaceMemberSerializer(memberships, many=True).data
 
     def get_projects_count(self, obj):
         annotated = getattr(obj, "projects_count", None)

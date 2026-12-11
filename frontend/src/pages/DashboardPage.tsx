@@ -78,10 +78,10 @@ export function DashboardPage() {
   const projects = projectsQuery.data ?? []
 
   const statusChartData = [
-    { name: 'To Do', value: status_breakdown.todo ?? 0, color: '#64748b' },
-    { name: 'In Progress', value: status_breakdown.in_progress ?? 0, color: '#4f46e5' },
-    { name: 'Review', value: status_breakdown.review ?? 0, color: '#f59e0b' },
-    { name: 'Completed', value: status_breakdown.done ?? 0, color: '#10b981' },
+    { name: 'To Do', value: status_breakdown.todo ?? 0, color: '#636A65' },
+    { name: 'In Progress', value: status_breakdown.in_progress ?? 0, color: '#56A572' },
+    { name: 'Review', value: status_breakdown.review ?? 0, color: '#06642F' },
+    { name: 'Completed', value: status_breakdown.done ?? 0, color: '#087A38' },
   ]
 
   return (
@@ -153,7 +153,7 @@ export function DashboardPage() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={completion_trend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7E5" />
                 <XAxis
                   dataKey="date"
                   tickFormatter={(d) => String(d).slice(5)}
@@ -165,16 +165,16 @@ export function DashboardPage() {
                   type="monotone"
                   dataKey="created"
                   name="Created"
-                  stroke="#6366f1"
-                  fill="#6366f1"
+                  stroke="var(--tp-green)"
+                  fill="var(--tp-green)"
                   fillOpacity={0.18}
                 />
                 <Area
                   type="monotone"
                   dataKey="completed"
                   name="Completed"
-                  stroke="#10b981"
-                  fill="#10b981"
+                  stroke="#56A572"
+                  fill="#56A572"
                   fillOpacity={0.22}
                 />
               </AreaChart>
@@ -192,7 +192,7 @@ export function DashboardPage() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={statusChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7E5" />
                 <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />

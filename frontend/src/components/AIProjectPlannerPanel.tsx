@@ -139,6 +139,11 @@ export function AIProjectPlannerPanel({ workspaceId }: AIProjectPlannerPanelProp
           start_date: editableStartDate || null,
           due_date: editableDueDate || null,
           members: Array.from(allowedIds),
+          milestones: preview.milestones.map((milestone) => ({
+            title: milestone.title,
+            description: milestone.description,
+            target_date: milestone.target_date || null,
+          })),
           tasks: editableTasks.map((t) => ({
             title: t.title,
             description: t.description,

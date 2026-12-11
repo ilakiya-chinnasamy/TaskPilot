@@ -361,11 +361,11 @@ export function MLInsightsPanel({
                     />
                     <ReferenceLine
                       y={data.workload.capacity_hours}
-                      stroke="#f59e0b"
+                      stroke="#636A65"
                       strokeDasharray="5 5"
                       label="Capacity"
                     />
-                    <Bar dataKey="open_hours" name="Weighted open hours" fill="#6366f1" radius={[5, 5, 0, 0]} />
+                    <Bar dataKey="open_hours" name="Weighted open hours" fill="var(--tp-green)" radius={[5, 5, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

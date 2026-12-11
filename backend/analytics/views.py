@@ -4,12 +4,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from projects.models import Project
-from workspaces.permissions import accessible_projects_queryset
+from workspaces.permissions import ClientAccessGate, accessible_projects_queryset
 from .services import build_project_analytics, build_workspace_overview
 
 
 class AnalyticsOverviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ClientAccessGate]
 
     def get(self, request):
         workspace_param = request.query_params.get("workspace")
@@ -26,7 +26,7 @@ class AnalyticsOverviewView(APIView):
 
 
 class ProjectAnalyticsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ClientAccessGate]
 
     def get(self, request, project_id):
         project = (

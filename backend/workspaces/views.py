@@ -10,13 +10,13 @@ from activity.models import Activity
 from notifications.models import Notification
 from tasks.models import Task
 from .models import Workspace, WorkspaceMembership
-from .permissions import WorkspacePermission
+from .permissions import ClientAccessGate, WorkspacePermission, is_client_user
 from .serializers import WorkspaceSerializer
 
 
 class WorkspaceViewSet(viewsets.ModelViewSet):
     serializer_class = WorkspaceSerializer
-    permission_classes = [IsAuthenticated, WorkspacePermission]
+    permission_classes = [IsAuthenticated, ClientAccessGate, WorkspacePermission]
     search_fields = ["name"]
     ordering_fields = ["name", "created_at"]
 
@@ -55,18 +55,24 @@ class WorkspaceViewSet(viewsets.ModelViewSet):
             user = User.objects.filter(pk=user_id).first()
             if not user:
                 raise ValidationError({"user_id": "User not found."})
+            if is_client_user(user):
+                raise ValidationError({"user_id": "Client accounts cannot be added as team members."})
             return user
 
         if username:
             user = User.objects.filter(username__iexact=username).first()
             if not user:
                 raise ValidationError({"username": "User not found."})
+            if is_client_user(user):
+                raise ValidationError({"username": "Client accounts cannot be added as team members."})
             return user
 
         if email:
             user = User.objects.filter(email__iexact=email).first()
             if not user:
                 raise ValidationError({"email": "User not found."})
+            if is_client_user(user):
+                raise ValidationError({"email": "Client accounts cannot be added as team members."})
             return user
 
         raise ValidationError({"username": "Username or email is required."})

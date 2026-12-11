@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
 import { UserMemberPicker } from '../components/UserMemberPicker'
+import { ProjectClientAccessPanel } from '../components/ProjectClientAccessPanel'
 import {
   Badge,
   Button,
@@ -55,7 +56,7 @@ const EMPTY_FORM: ProjectFormState = {
 }
 
 export function ProjectsPage() {
-  const { activeWorkspaceId, canManageProjects } = useWorkspace()
+  const { activeWorkspaceId, canManageProjects, myRole } = useWorkspace()
   const { showToast } = useToast()
   const queryClient = useQueryClient()
 
@@ -64,6 +65,7 @@ export function ProjectsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
   const [form, setForm] = useState<ProjectFormState>(EMPTY_FORM)
+  const canPostClientUpdates = ['owner', 'admin', 'member'].includes(myRole ?? '')
 
   const { data: projects = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['projects', activeWorkspaceId],
@@ -348,6 +350,12 @@ export function ProjectsPage() {
                       <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                     </Button>
                   </div>
+                )}
+                {(canManageProjects || canPostClientUpdates) && (
+                  <ProjectClientAccessPanel
+                    project={project}
+                    canManageAccess={canManageProjects}
+                  />
                 )}
               </div>
             </Card>

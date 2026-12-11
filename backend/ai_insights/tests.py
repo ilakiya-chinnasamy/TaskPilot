@@ -536,6 +536,14 @@ class AiInsightsTests(APITestCase):
                 "start_date": preview_res.data["project"]["start_date"],
                 "due_date": preview_res.data["project"]["due_date"],
                 "members": [self.dev.id],
+                "milestones": [
+                    {
+                        "title": milestone["title"],
+                        "description": milestone["description"],
+                        "target_date": milestone["target_date"],
+                    }
+                    for milestone in preview_res.data["milestones"]
+                ],
                 "tasks": preview_tasks,
             },
             format="json",
@@ -546,6 +554,13 @@ class AiInsightsTests(APITestCase):
         self.assertEqual(approve_res.data["created_subtasks_count"], 3)
         self.assertEqual(Project.objects.count(), projects_before + 1)
         self.assertEqual(Task.objects.count(), tasks_before + 5)
+        saved_project = Project.objects.get(pk=approve_res.data["project"]["id"])
+        self.assertEqual(len(saved_project.milestones), 1)
+        self.assertEqual(
+            saved_project.milestones[0]["target_date"],
+            preview_res.data["milestones"][0]["target_date"],
+        )
+        self.assertNotIn("target_day_offset", saved_project.milestones[0])
 
     def test_ml_collect_real_training_data_avoids_future_leakage(self):
         from ai_insights.ml_services import collect_real_training_data

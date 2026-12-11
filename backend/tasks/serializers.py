@@ -2,7 +2,7 @@ from collections import deque
 
 from rest_framework import serializers
 
-from workspaces.permissions import user_can_access_project
+from workspaces.permissions import is_client_user, user_can_access_project
 from .models import Task, TaskComment
 
 
@@ -175,6 +175,10 @@ class TaskSerializer(serializers.ModelSerializer):
 
         assignee = attrs.get("assignee", old.assignee if old else None)
         if assignee:
+            if is_client_user(assignee):
+                raise serializers.ValidationError(
+                    {"assignee": "Client accounts cannot be assigned to internal tasks."}
+                )
             if not assignee.is_active or not assignee.has_usable_password():
                 raise serializers.ValidationError(
                     {"assignee": "Assignee is not an active, login-capable user."}

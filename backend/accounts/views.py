@@ -9,7 +9,11 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from workspaces.models import Workspace, WorkspaceMembership
-from workspaces.permissions import ADMIN_ROLES, get_workspace_role
+from workspaces.permissions import (
+    ADMIN_ROLES,
+    ClientAccessGate,
+    get_workspace_role,
+)
 from .models import User
 from .permissions import IsAnonymous
 from .serializers import (
@@ -34,14 +38,15 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 class MeView(generics.RetrieveUpdateAPIView):
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ClientAccessGate]
+    client_allowed_methods = {"GET"}
 
     def get_object(self):
         return self.request.user
 
 
 class ChangePasswordView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ClientAccessGate]
     throttle_scope = "auth"
 
     def post(self, request):
@@ -55,7 +60,7 @@ class ChangePasswordView(APIView):
 
 
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ClientAccessGate]
 
     def post(self, request):
         refresh_token = request.data.get("refresh")
@@ -92,7 +97,7 @@ class LogoutView(APIView):
 class ActiveUserSearchView(APIView):
     """Search active, login-capable users for admin project/workspace assignment."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ClientAccessGate]
 
     def get(self, request):
         workspace_id = request.query_params.get("workspace")
@@ -122,7 +127,9 @@ class ActiveUserSearchView(APIView):
                 )
 
         search = (request.query_params.get("search") or "").strip()
-        qs = User.objects.filter(is_active=True).order_by("username")
+        qs = User.objects.filter(is_active=True).order_by("username").exclude(
+            workspace_memberships__role=WorkspaceMembership.Role.CLIENT
+        ).distinct()
         if search:
             qs = qs.filter(
                 Q(username__icontains=search)

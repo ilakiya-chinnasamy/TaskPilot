@@ -191,7 +191,9 @@ def build_workspace_snapshot(user, workspace_id=None, project_id=None):
 
     member_workload = {}
     for ws in workspaces:
-        for member in ws.members.all():
+        for member in ws.members.filter(
+            workspace_memberships__role__in=ALL_ROLES
+        ).distinct():
             member_workload.setdefault(
                 member.username,
                 {
@@ -557,7 +559,9 @@ def generate_project_plan_preview(
     else:
         eligible_members = [
             m
-            for m in workspace.members.filter(is_active=True).order_by("username")
+            for m in workspace.members.filter(is_active=True)
+            .exclude(workspace_memberships__role=WorkspaceMembership.Role.CLIENT)
+            .order_by("username")
             if m.has_usable_password()
         ]
 
@@ -724,6 +728,18 @@ def approve_project_plan(user, payload: dict):
                 )
         validated_tasks.append((task_data, assignee))
 
+    milestones = [
+        {
+            **milestone,
+            "target_date": (
+                milestone["target_date"].isoformat()
+                if milestone.get("target_date")
+                else None
+            ),
+        }
+        for milestone in payload.get("milestones", [])
+    ]
+
     with transaction.atomic():
         for member in validated_members:
             WorkspaceMembership.objects.get_or_create(
@@ -740,6 +756,7 @@ def approve_project_plan(user, payload: dict):
             priority=payload.get("priority", Project.Priority.MEDIUM),
             start_date=payload.get("start_date"),
             due_date=payload.get("due_date"),
+            milestones=milestones,
             restrict_to_members=True,
             created_by=user,
         )

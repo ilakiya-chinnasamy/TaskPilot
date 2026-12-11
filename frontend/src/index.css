@@ -1,8 +1,206 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --tp-page: #FFFFFF;
+  --tp-green: #087A38;
+  --tp-green-hover: #05612D;
+  --tp-green-soft: #F0F8F3;
+  --tp-section: #F3F4F3;
+  --tp-border: #E5E7E5;
+  --tp-text: #222222;
+  --tp-muted: #555D59;
+}
+
+@theme {
+  --color-slate-50: var(--tp-section);
+  --color-slate-100: #F3F4F3;
+  --color-slate-200: var(--tp-border);
+  --color-slate-300: #D1D5D1;
+  --color-slate-400: #636A65;
+  --color-slate-500: var(--tp-muted);
+  --color-slate-600: var(--tp-text);
+  --color-slate-700: var(--tp-text);
+  --color-slate-800: #343A36;
+  --color-slate-900: #222722;
+  --color-slate-950: #151A16;
+
+  --color-indigo-50: var(--tp-green-soft);
+  --color-indigo-100: #E3F1E8;
+  --color-indigo-200: #C9E3D2;
+  --color-indigo-300: #A7D0B5;
+  --color-indigo-400: var(--tp-green);
+  --color-indigo-500: var(--tp-green);
+  --color-indigo-600: var(--tp-green);
+  --color-indigo-700: #06642F;
+  --color-indigo-800: #055329;
+  --color-indigo-900: #064522;
+  --color-indigo-950: #07351D;
+
+  --color-emerald-50: var(--tp-green-soft);
+  --color-emerald-100: #E3F1E8;
+  --color-emerald-200: #C9E3D2;
+  --color-emerald-300: #A7D0B5;
+  --color-emerald-400: var(--tp-green);
+  --color-emerald-600: var(--tp-green);
+  --color-emerald-700: #06642F;
+  --color-emerald-800: #055329;
+  --color-emerald-900: #064522;
+  --color-emerald-950: #07351D;
+
+  --color-sky-50: var(--tp-green-soft);
+  --color-sky-100: #E3F1E8;
+  --color-sky-300: #A7D0B5;
+  --color-sky-700: #06642F;
+  --color-sky-950: #07351D;
+}
+
+.dark {
+  --tp-page: #111A14;
+  --tp-green: #8BC49A;
+  --tp-green-hover: #0A6833;
+  --tp-green-soft: #1D3827;
+  --tp-section: #1B261E;
+  --tp-border: #354239;
+  --tp-text: #E9EFEA;
+  --tp-muted: #B8C2BA;
+
+  --color-slate-50: #1B261E;
+  --color-slate-100: #222F26;
+  --color-slate-200: #354239;
+  --color-slate-300: #46564B;
+  --color-slate-400: #A3AEA5;
+  --color-slate-500: #B8C2BA;
+  --color-slate-600: #D1D9D3;
+  --color-slate-700: #E1E7E2;
+  --color-slate-800: #27342B;
+  --color-slate-900: #1B261E;
+  --color-slate-950: #101711;
+
+  --color-indigo-50: #1D3827;
+  --color-indigo-100: #24452F;
+  --color-indigo-200: #315A3F;
+  --color-indigo-300: #5D9C70;
+  --color-indigo-400: #8BC49A;
+  --color-indigo-500: #8BC49A;
+  --color-indigo-600: #087A38;
+  --color-indigo-700: #0A6833;
+  --color-indigo-800: #0B562C;
+  --color-indigo-900: #0B4525;
+  --color-indigo-950: #0B351E;
+
+  --color-emerald-50: #1D3827;
+  --color-emerald-100: #24452F;
+  --color-emerald-200: #315A3F;
+  --color-emerald-300: #5D9C70;
+  --color-emerald-400: #8BC49A;
+  --color-emerald-600: #8BC49A;
+  --color-emerald-700: #0A6833;
+  --color-emerald-800: #0B562C;
+  --color-emerald-900: #0B4525;
+  --color-emerald-950: #0B351E;
+
+  --color-sky-50: #1D3827;
+  --color-sky-100: #24452F;
+  --color-sky-300: #5D9C70;
+  --color-sky-700: #8BC49A;
+  --color-sky-950: #0B351E;
+}
+
 @layer base {
   body {
+    background-color: var(--tp-page);
+    color: var(--tp-text);
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  ::selection {
+    background-color: #C9E3D2;
+    color: #222222;
+  }
+}
+
+h1.text-2xl {
+  color: var(--tp-green);
+  font-size: clamp(1.875rem, 3vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  text-transform: uppercase;
+}
+
+h1.text-xl {
+  color: var(--tp-green);
+}
+
+h2.text-base,
+h2.text-lg {
+  color: var(--tp-green);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+nav[aria-label="Main navigation"] a[aria-current="page"] {
+  box-shadow: inset 3px 0 var(--tp-green);
+}
+
+nav[aria-label="Main navigation"] a svg {
+  color: var(--tp-green);
+}
+
+header button svg,
+header a[aria-label^="Notifications"] svg {
+  color: var(--tp-green);
+}
+
+thead {
+  background-color: var(--tp-section);
+}
+
+tbody tr {
+  transition: background-color 140ms ease;
+}
+
+tbody tr:hover,
+[class~="hover:bg-slate-50"]:hover,
+[class~="hover:bg-slate-100"]:hover {
+  background-color: var(--tp-green-soft);
+}
+
+.bg-indigo-600:active {
+  background-color: var(--tp-green-hover);
+}
+
+.bg-indigo-600:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+.dark h1.text-2xl,
+.dark h1.text-xl,
+.dark h2.text-base,
+.dark h2.text-lg {
+  color: #8BC49A;
+}
+
+.dark ::selection {
+  background-color: #315A3F;
+  color: #FFFFFF;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--tp-green);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-duration: 150ms;
   }
 }

@@ -180,7 +180,7 @@ export function ReportsPage() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.completion_trend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7E5" />
                 <XAxis
                   dataKey="date"
                   tickFormatter={(d) => String(d).slice(5)}
@@ -192,7 +192,7 @@ export function ReportsPage() {
                   type="monotone"
                   dataKey="remaining"
                   name="Remaining Open Tasks"
-                  stroke="#f59e0b"
+                  stroke="#636A65"
                   strokeWidth={2.5}
                   dot={false}
                 />
@@ -211,7 +211,7 @@ export function ReportsPage() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.completion_trend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5E7E5" />
                 <XAxis
                   dataKey="date"
                   tickFormatter={(d) => String(d).slice(5)}
@@ -220,11 +220,11 @@ export function ReportsPage() {
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="created" name="Created" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="created" name="Created" fill="var(--tp-green)" radius={[4, 4, 0, 0]} />
                 <Bar
                   dataKey="completed"
                   name="Completed"
-                  fill="#10b981"
+                  fill="#56A572"
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>
@@ -243,15 +243,15 @@ export function ReportsPage() {
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data.tasks_per_member}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E5E7E5" />
               <XAxis dataKey="username" tick={{ fontSize: 12 }} />
               <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
               <Tooltip />
               <Legend />
-              <Bar dataKey="todo" stackId="a" name="To Do" fill="#94a3b8" />
-              <Bar dataKey="in_progress" stackId="a" name="In Progress" fill="#6366f1" />
-              <Bar dataKey="review" stackId="a" name="Review" fill="#f59e0b" />
-              <Bar dataKey="done" stackId="a" name="Completed" fill="#10b981" />
+              <Bar dataKey="todo" stackId="a" name="To Do" fill="#9AA39C" />
+              <Bar dataKey="in_progress" stackId="a" name="In Progress" fill="#56A572" />
+              <Bar dataKey="review" stackId="a" name="Review" fill="#06642F" />
+              <Bar dataKey="done" stackId="a" name="Completed" fill="var(--tp-green)" />
             </BarChart>
           </ResponsiveContainer>
         </div>

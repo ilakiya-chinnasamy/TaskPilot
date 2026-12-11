@@ -23,7 +23,7 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined)
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     const raw = localStorage.getItem(ACTIVE_WS_KEY)
     if (!raw) return null
@@ -38,23 +38,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   } = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => fetchAllPages<Workspace>('/workspaces/'),
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !user?.is_client,
   })
+  const visibleWorkspaces = user?.is_client ? [] : workspaces
 
   useEffect(() => {
     if (!isAuthenticated) {
       setSelectedId(null)
       return
     }
-    if (workspaces.length > 0) {
-      const exists = workspaces.some((ws) => ws.id === selectedId)
+    if (visibleWorkspaces.length > 0) {
+      const exists = visibleWorkspaces.some((ws) => ws.id === selectedId)
       if (!exists) {
-        const firstId = workspaces[0].id
+        const firstId = visibleWorkspaces[0].id
         setSelectedId(firstId)
         localStorage.setItem(ACTIVE_WS_KEY, String(firstId))
       }
     }
-  }, [isAuthenticated, workspaces, selectedId])
+  }, [isAuthenticated, visibleWorkspaces, selectedId])
 
   const setActiveWorkspaceId = (id: number | null) => {
     setSelectedId(id)
@@ -66,8 +67,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }
 
   const activeWorkspace = useMemo(
-    () => workspaces.find((ws) => ws.id === selectedId) ?? workspaces[0] ?? null,
-    [workspaces, selectedId],
+    () =>
+      visibleWorkspaces.find((ws) => ws.id === selectedId) ??
+      visibleWorkspaces[0] ??
+      null,
+    [visibleWorkspaces, selectedId],
   )
 
   const myRole = activeWorkspace?.my_role ?? null
@@ -78,7 +82,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider
       value={{
-        workspaces,
+        workspaces: visibleWorkspaces,
         activeWorkspace,
         activeWorkspaceId: activeWorkspace?.id ?? null,
         setActiveWorkspaceId,

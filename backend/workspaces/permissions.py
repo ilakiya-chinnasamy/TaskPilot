@@ -21,6 +21,39 @@ ADMIN_ROLES = {
 }
 
 
+def is_client_user(user):
+    if not user or not user.is_authenticated:
+        return False
+    return WorkspaceMembership.objects.filter(
+        user=user,
+        role=WorkspaceMembership.Role.CLIENT,
+    ).exists()
+
+
+class ClientAccessGate(BasePermission):
+    """Limit client accounts to explicitly marked, read-only client endpoints."""
+
+    message = "Client accounts cannot access this endpoint."
+
+    def has_permission(self, request, view):
+        if not is_client_user(request.user):
+            return True
+
+        allowed_actions = getattr(view, "client_allowed_actions", None)
+        if allowed_actions is not None:
+            return getattr(view, "action", None) in allowed_actions
+        return request.method in getattr(view, "client_allowed_methods", ())
+
+
+class ClientPortalAccess(BasePermission):
+    """Only client accounts may use the project-grant-scoped portal endpoint."""
+
+    message = "This endpoint is available only to client accounts."
+
+    def has_permission(self, request, view):
+        return request.method in SAFE_METHODS and is_client_user(request.user)
+
+
 def get_workspace_role(user, workspace):
     if not user or not user.is_authenticated or workspace is None:
         return None

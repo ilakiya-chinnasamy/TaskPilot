@@ -3,8 +3,14 @@ import { Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { PageSkeleton } from '../ui'
 
-export function ProtectedRoute() {
-  const { isAuthenticated, loading } = useAuth()
+export function ProtectedRoute({
+  clientOnly = false,
+  internalOnly = false,
+}: {
+  clientOnly?: boolean
+  internalOnly?: boolean
+}) {
+  const { isAuthenticated, loading, user } = useAuth()
 
   if (loading) {
     return (
@@ -16,6 +22,13 @@ export function ProtectedRoute() {
 
   if (!isAuthenticated) {
     return <Navigate to="/" replace />
+  }
+
+  if (clientOnly && !user?.is_client) {
+    return <Navigate to="/dashboard" replace />
+  }
+  if (internalOnly && user?.is_client) {
+    return <Navigate to="/client-portal" replace />
   }
 
   return <Outlet />

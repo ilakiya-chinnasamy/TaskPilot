@@ -99,7 +99,7 @@ demonstrations only—never use them in a deployed environment.
 
 ## Application pages and data
 
-The 12 authenticated pages use REST endpoints rather than fixture records:
+The authenticated pages use REST endpoints rather than fixture records:
 
 | Page | Live data |
 |---|---|
@@ -111,12 +111,33 @@ The 12 authenticated pages use REST endpoints rather than fixture records:
 | Task details | Task, subtasks, dependencies, and activity |
 | Team | Workspace members and workload analytics |
 | Notifications | User notifications |
+| Client Portal | Project-scoped client visibility and status updates (client accounts only) |
 | Reports | Analytics and task exports |
 | AI Insights | Scoped assistant, model predictions, and reviewed suggestions |
 | Settings | Authenticated profile and password endpoints |
 
 Empty workspaces display empty states; the demo seeder populates representative
 projects and tasks for a fresh local install.
+
+### Client portal
+
+Workspace owners and admins can grant an existing account access to an individual
+project. A client sees only projects with an explicit project grant, through the
+separate `/client-portal` page and `/api/client/projects/` read-only API. The portal
+shows each shared project's name, description, status, due date, progress, task
+counts, public milestones, client-facing updates, and—only when enabled by an
+owner/admin—a delivery-risk level with a plain-language reason. A separate
+owner/admin setting can share a read-only task list; it contains only task title,
+status, and due date.
+
+Clients cannot browse workspaces, team members, project boards, task details,
+comments, activity, analytics, notifications belonging to others, reports, AI
+insights, or assistant/ML proposal endpoints. Their notification inbox contains
+only updates for projects they can access, and their only write action is marking
+those notifications read. Owners/admins manage project grants and sharing options;
+owners, admins, and members can post client-facing updates. Viewer, member, admin,
+and owner workspace permissions otherwise retain their existing behavior. See
+[docs/FEATURES.md](docs/FEATURES.md) for the full visibility boundary.
 
 ## Environment variables
 

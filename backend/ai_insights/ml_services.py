@@ -19,7 +19,7 @@ from machine_learning.generate_synthetic_data import FEATURE_COLUMNS
 from projects.models import Project
 from tasks.models import Task
 from workspaces.models import Workspace
-from workspaces.permissions import accessible_projects_queryset
+from workspaces.permissions import ALL_ROLES, accessible_projects_queryset
 
 MODEL_PATH = PROJECT_ROOT / "machine_learning" / "artifacts" / "delay_risk.joblib"
 MINIMUM_REAL_PROJECTS = 30
@@ -77,9 +77,13 @@ def _features_for_project(project, tasks, today):
         if task.priority in (Task.Priority.HIGH, Task.Priority.URGENT)
     )
     team_size = (
-        project.members.count()
+        project.members.filter(workspace_memberships__role__in=ALL_ROLES)
+        .distinct()
+        .count()
         if project.restrict_to_members
-        else project.workspace.members.count()
+        else project.workspace.members.filter(
+            workspace_memberships__role__in=ALL_ROLES
+        ).distinct().count()
     )
     task_ages = [
         max((today - task.created_at.date()).days, 0) for task in open_tasks
@@ -224,10 +228,13 @@ def _workload_data(workspaces, tasks, today):
     members = {}
     workspace_member_ids = {}
     for workspace in workspaces:
+        eligible_members = workspace.members.filter(
+            workspace_memberships__role__in=ALL_ROLES
+        ).distinct()
         workspace_member_ids[workspace.id] = {
-            member.id for member in workspace.members.all()
+            member.id for member in eligible_members
         }
-        for member in workspace.members.all():
+        for member in eligible_members:
             members.setdefault(
                 member.id,
                 {
@@ -438,9 +445,13 @@ def collect_real_training_data():
                     recent_comments += 1
         comment_activity_recent_days = recent_comments / max(len(open_as_of), 1)
         team_size = (
-            project.members.count()
+            project.members.filter(workspace_memberships__role__in=ALL_ROLES)
+            .distinct()
+            .count()
             if project.restrict_to_members
-            else project.workspace.members.count()
+            else project.workspace.members.filter(
+                workspace_memberships__role__in=ALL_ROLES
+            ).distinct().count()
         )
 
         row = {
@@ -474,6 +485,59 @@ def collect_real_training_data():
             | {"snapshot_date": row["snapshot_date"], "risk": row["risk"]}
         )
     return pd.DataFrame(frame_rows, columns=FEATURE_COLUMNS + ["snapshot_date", "risk"])
+
+
+def build_client_project_risk(project, model_package=None):
+    """Return a project-risk prediction with a reason based only on client-safe signals."""
+    model_package = model_package or _load_model()
+    tasks = list(project.tasks.all())
+    today = timezone.localdate()
+    row, _ = _features_for_project(project, tasks, today)
+    features = model_package.get("features", list(FEATURE_COLUMNS))
+    input_frame = pd.DataFrame(
+        [{name: row[name] for name in features}],
+        columns=features,
+    )
+    estimator = model_package["model"]
+    risk = str(estimator.predict(input_frame)[0])
+
+    top_tasks = [task for task in tasks if task.parent_id is None] or tasks
+    done_count = sum(task.status == Task.Status.DONE for task in top_tasks)
+    open_tasks = [task for task in top_tasks if task.status != Task.Status.DONE]
+    overdue_count = sum(
+        bool(task.due_date and task.due_date < today) for task in open_tasks
+    )
+    progress = round(done_count * 100 / len(top_tasks)) if top_tasks else 0
+
+    if not top_tasks:
+        reason = "There is not enough task progress yet to assess delivery risk."
+    elif overdue_count:
+        reason = (
+            f"{overdue_count} unfinished task(s) are past due, with "
+            f"{progress}% of project tasks complete."
+        )
+    elif project.due_date and project.due_date < today and open_tasks:
+        reason = (
+            f"The project due date has passed with {len(open_tasks)} task(s) "
+            "still unfinished."
+        )
+    elif risk == "high":
+        reason = (
+            f"Current progress ({progress}%) and the remaining project schedule "
+            "indicate a high risk of delay."
+        )
+    elif risk == "medium":
+        reason = (
+            f"Current progress ({progress}%) and the remaining project schedule "
+            "indicate some risk of delay."
+        )
+    else:
+        reason = (
+            f"Current progress ({progress}%) and the remaining project schedule "
+            "indicate a low risk of delay."
+        )
+
+    return {"level": risk, "reason": reason}
 
 
 def build_ml_insights(user, workspace_id=None, project_id=None):

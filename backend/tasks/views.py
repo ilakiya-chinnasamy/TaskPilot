@@ -12,6 +12,7 @@ from notifications.models import Notification
 from notifications.services import sync_due_soon_for_task
 from workspaces.permissions import (
     ADMIN_ROLES,
+    ClientAccessGate,
     TASK_WRITE_ROLES,
     accessible_projects_queryset,
     get_workspace_role,
@@ -61,7 +62,7 @@ class TaskFilter(django_filters.FilterSet):
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
-    permission_classes = [IsAuthenticated, TaskPermission]
+    permission_classes = [IsAuthenticated, ClientAccessGate, TaskPermission]
     filterset_class = TaskFilter
     search_fields = ["title", "description"]
     ordering_fields = [

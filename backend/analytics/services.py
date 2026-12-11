@@ -5,7 +5,7 @@ from django.utils import timezone
 from projects.models import Project
 from tasks.models import Task
 from workspaces.models import Workspace, WorkspaceMembership
-from workspaces.permissions import accessible_projects_queryset
+from workspaces.permissions import ALL_ROLES, accessible_projects_queryset
 
 
 def _compute_analytics_payload(tasks, projects, members):
@@ -229,7 +229,8 @@ def build_workspace_overview(user, workspace_id=None):
         {
             m.user_id: m.user
             for m in WorkspaceMembership.objects.filter(
-                workspace__in=workspaces
+                workspace__in=workspaces,
+                role__in=ALL_ROLES,
             ).select_related("user")
         }.values()
     )

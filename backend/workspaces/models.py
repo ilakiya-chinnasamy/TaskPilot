@@ -48,6 +48,7 @@ class WorkspaceMembership(models.Model):
         ADMIN = "admin", "Admin"
         MEMBER = "member", "Member"
         VIEWER = "viewer", "Viewer"
+        CLIENT = "client", "Client"
 
     workspace = models.ForeignKey(
         Workspace,

@@ -1,13 +1,14 @@
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import User
 from activity.models import Activity
+from config.permissions import ClientAwareIsAuthenticated
 from notifications.models import Notification
+from projects.models import ProjectClientAccess
 from tasks.models import Task
 from .models import Workspace, WorkspaceMembership
 from .permissions import WorkspacePermission
@@ -16,7 +17,7 @@ from .serializers import WorkspaceSerializer
 
 class WorkspaceViewSet(viewsets.ModelViewSet):
     serializer_class = WorkspaceSerializer
-    permission_classes = [IsAuthenticated, WorkspacePermission]
+    permission_classes = [ClientAwareIsAuthenticated, WorkspacePermission]
     search_fields = ["name"]
     ordering_fields = ["name", "created_at"]
 
@@ -24,7 +25,14 @@ class WorkspaceViewSet(viewsets.ModelViewSet):
         return (
             Workspace.objects.filter(members=self.request.user)
             .select_related("owner")
-            .prefetch_related("memberships__user")
+            .prefetch_related(
+                Prefetch(
+                    "memberships",
+                    queryset=WorkspaceMembership.objects.exclude(
+                        role=WorkspaceMembership.Role.CLIENT
+                    ).select_related("user"),
+                )
+            )
             .annotate(projects_count=Count("projects", distinct=True))
             .distinct()
             .order_by("-created_at")
@@ -129,6 +137,11 @@ class WorkspaceViewSet(viewsets.ModelViewSet):
 
         membership.role = role
         membership.save(update_fields=["role"])
+        if role != WorkspaceMembership.Role.CLIENT:
+            ProjectClientAccess.objects.filter(
+                project__workspace=workspace,
+                user=user,
+            ).delete()
         Activity.log(
             workspace,
             request.user,
@@ -145,6 +158,16 @@ class WorkspaceViewSet(viewsets.ModelViewSet):
         if user == workspace.owner:
             raise ValidationError({"username": "Owner cannot be removed."})
 
+        membership = WorkspaceMembership.objects.filter(
+            workspace=workspace, user=user
+        ).first()
+        if not membership:
+            raise ValidationError({"username": "User is not a workspace member."})
+        if membership.role == WorkspaceMembership.Role.CLIENT:
+            ProjectClientAccess.objects.filter(
+                project__workspace=workspace,
+                user=user,
+            ).delete()
         deleted, _ = WorkspaceMembership.objects.filter(
             workspace=workspace, user=user
         ).delete()

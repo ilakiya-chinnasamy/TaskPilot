@@ -84,7 +84,10 @@ def accessible_projects_queryset(user, base_queryset=None):
     if not user or not user.is_authenticated:
         return qs.none()
 
-    member_ws_ids = Workspace.objects.filter(members=user).values("id")
+    member_ws_ids = WorkspaceMembership.objects.filter(
+        user=user,
+        role__in=ALL_ROLES,
+    ).values("workspace_id")
     admin_ws_ids = Workspace.objects.filter(
         Q(owner=user)
         | Q(memberships__user=user, memberships__role__in=ADMIN_ROLES)
@@ -146,6 +149,12 @@ class ProjectPermission(BasePermission):
         role = get_workspace_role(request.user, obj.workspace)
         if request.method in SAFE_METHODS:
             return True
+        if getattr(view, "action", None) in {
+            "client_updates",
+            "milestones",
+            "milestone_detail",
+        }:
+            return role in TASK_WRITE_ROLES
         return role in ADMIN_ROLES
 
 

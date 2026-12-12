@@ -1,7 +1,6 @@
 from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
@@ -10,6 +9,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from workspaces.models import Workspace, WorkspaceMembership
 from workspaces.permissions import ADMIN_ROLES, get_workspace_role
+from config.permissions import ClientAwareIsAuthenticated
 from .models import User
 from .permissions import IsAnonymous
 from .serializers import (
@@ -34,14 +34,15 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 class MeView(generics.RetrieveUpdateAPIView):
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
+    allow_client_profile_read = True
 
     def get_object(self):
         return self.request.user
 
 
 class ChangePasswordView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
     throttle_scope = "auth"
 
     def post(self, request):
@@ -55,7 +56,8 @@ class ChangePasswordView(APIView):
 
 
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
+    allow_client_logout = True
 
     def post(self, request):
         refresh_token = request.data.get("refresh")
@@ -92,7 +94,7 @@ class LogoutView(APIView):
 class ActiveUserSearchView(APIView):
     """Search active, login-capable users for admin project/workspace assignment."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def get(self, request):
         workspace_id = request.query_params.get("workspace")
@@ -122,7 +124,11 @@ class ActiveUserSearchView(APIView):
                 )
 
         search = (request.query_params.get("search") or "").strip()
-        qs = User.objects.filter(is_active=True).order_by("username")
+        qs = (
+            User.objects.filter(is_active=True)
+            .exclude(workspace_memberships__role=WorkspaceMembership.Role.CLIENT)
+            .order_by("username")
+        )
         if search:
             qs = qs.filter(
                 Q(username__icontains=search)

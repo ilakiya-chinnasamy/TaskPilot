@@ -34,7 +34,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   })
   const unreadCount = unreadData?.unread_count ?? 0
 
-  const navItems = [
+  const allNavItems = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/workspaces', label: 'Workspaces', icon: Briefcase },
     { to: '/projects', label: 'Projects', icon: FolderKanban },
@@ -52,6 +52,11 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     { to: '/ai-insights', label: 'AI Insights', icon: Sparkles },
     { to: '/settings', label: 'Settings', icon: Settings },
   ]
+  const navItems = user?.is_client
+    ? allNavItems.filter((item) => item.to === '/notifications').concat([
+        { to: '/client-portal', label: 'Client Portal', icon: Briefcase },
+      ])
+    : allNavItems
 
   const handleLogout = async () => {
     await logout()

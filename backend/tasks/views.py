@@ -4,10 +4,10 @@ from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from activity.models import Activity
+from config.permissions import ClientAwareIsAuthenticated
 from notifications.models import Notification
 from notifications.services import sync_due_soon_for_task
 from workspaces.permissions import (
@@ -61,7 +61,7 @@ class TaskFilter(django_filters.FilterSet):
 
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
-    permission_classes = [IsAuthenticated, TaskPermission]
+    permission_classes = [ClientAwareIsAuthenticated, TaskPermission]
     filterset_class = TaskFilter
     search_fields = ["title", "description"]
     ordering_fields = [

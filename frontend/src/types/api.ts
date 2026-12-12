@@ -1,4 +1,4 @@
-export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'viewer'
+export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'viewer' | 'client'
 export type ProjectStatus = 'planning' | 'in_progress' | 'completed'
 export type ProjectPriority = 'low' | 'medium' | 'high'
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done'
@@ -12,6 +12,55 @@ export interface User {
   last_name: string
   full_name?: string
   job_title: string
+  is_client?: boolean
+}
+
+export interface ClientProject {
+  name: string
+  description: string
+  status: ProjectStatus
+  due_date: string | null
+  progress: number
+  task_counts: Record<TaskStatus, number>
+  milestones: {
+    title: string
+    status: 'planned' | 'in_progress' | 'completed'
+    due_date: string | null
+  }[]
+  delay_risk?: 'low' | 'medium' | 'high'
+  delay_risk_reason?: string
+  updates: {
+    title: string
+    message: string
+    author_name: string
+    created_at: string
+  }[]
+  tasks?: {
+    title: string
+    status: TaskStatus
+    due_date: string | null
+  }[]
+}
+
+export interface ProjectClientAccess {
+  user_id: number
+  username: string
+  email: string
+}
+
+export interface ClientUpdate {
+  id: number
+  title: string
+  message: string
+  author_name: string
+  created_at: string
+}
+
+export interface ProjectMilestone {
+  id: number
+  title: string
+  status: 'planned' | 'in_progress' | 'completed'
+  due_date: string | null
 }
 
 export interface SelectableUser {
@@ -70,6 +119,8 @@ export interface Project {
   due_date: string | null
   member_details: SelectableUser[]
   restrict_to_members: boolean
+  show_risk_to_client: boolean
+  share_task_list_with_client: boolean
   progress: number
   total_tasks: number
   done_tasks: number

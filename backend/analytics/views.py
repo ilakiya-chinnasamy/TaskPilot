@@ -1,15 +1,15 @@
 from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.permissions import ClientAwareIsAuthenticated
 from projects.models import Project
 from workspaces.permissions import accessible_projects_queryset
 from .services import build_project_analytics, build_workspace_overview
 
 
 class AnalyticsOverviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def get(self, request):
         workspace_param = request.query_params.get("workspace")
@@ -26,7 +26,7 @@ class AnalyticsOverviewView(APIView):
 
 
 class ProjectAnalyticsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def get(self, request, project_id):
         project = (

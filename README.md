@@ -99,7 +99,7 @@ demonstrations only—never use them in a deployed environment.
 
 ## Application pages and data
 
-The 12 authenticated pages use REST endpoints rather than fixture records:
+Authenticated application pages use REST endpoints rather than fixture records:
 
 | Page | Live data |
 |---|---|
@@ -114,9 +114,29 @@ The 12 authenticated pages use REST endpoints rather than fixture records:
 | Reports | Analytics and task exports |
 | AI Insights | Scoped assistant, model predictions, and reviewed suggestions |
 | Settings | Authenticated profile and password endpoints |
+| Client Portal | Only individually granted project status and client-facing updates |
 
 Empty workspaces display empty states; the demo seeder populates representative
 projects and tasks for a fresh local install.
+
+## Client portal
+
+Workspace owners and admins can grant an existing account client access to an
+individual project. Client accounts use a dedicated portal and cannot browse the
+workspace, team, internal project APIs, task details, analytics, activity, or AI/ML
+insights. A client sees only projects with an explicit project grant.
+
+The portal shows project name, description, status, due date, progress, task counts
+by status, public milestones, and client-facing updates. Risk level and its plain
+English explanation are hidden unless **Show risk to client** is enabled. Task lists
+are hidden unless **Share task list with client** is enabled; shared tasks contain
+only title, status, and due date. Assignees, task descriptions, comments, activity,
+and team workload are never exposed in client responses.
+
+Owners/admins manage project access and visibility from the project card's **Client
+access** panel. Owners, admins, and members can post client-facing updates; clients
+receive a notification for each update. Clients can read their own notifications
+and mark them read, but cannot modify project or workspace data.
 
 ## Environment variables
 

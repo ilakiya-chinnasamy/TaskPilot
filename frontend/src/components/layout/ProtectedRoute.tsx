@@ -20,3 +20,13 @@ export function ProtectedRoute() {
 
   return <Outlet />
 }
+
+export function InternalUserRoute() {
+  const { user } = useAuth()
+  return user?.is_client ? <Navigate to="/client-portal" replace /> : <Outlet />
+}
+
+export function ClientPortalRoute() {
+  const { user } = useAuth()
+  return user?.is_client ? <Outlet /> : <Navigate to="/dashboard" replace />
+}

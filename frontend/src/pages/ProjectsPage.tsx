@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderKanban, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import {
+  FolderKanban,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Search,
+  Shield,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
 import { UserMemberPicker } from '../components/UserMemberPicker'
@@ -24,14 +33,18 @@ import {
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_TONES,
   formatDate,
+  formatDateTime,
   formatUserDisplayName,
   getUserInitials,
 } from '../lib/formatters'
 import type {
   Project,
+  ProjectClientAccess,
+  ProjectMilestone,
   ProjectPriority,
   ProjectStatus,
   SelectableUser,
+  ClientUpdate,
 } from '../types/api'
 
 interface ProjectFormState {
@@ -55,7 +68,7 @@ const EMPTY_FORM: ProjectFormState = {
 }
 
 export function ProjectsPage() {
-  const { activeWorkspaceId, canManageProjects } = useWorkspace()
+  const { activeWorkspaceId, canEditTasks, canManageProjects } = useWorkspace()
   const { showToast } = useToast()
   const queryClient = useQueryClient()
 
@@ -63,6 +76,8 @@ export function ProjectsPage() {
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
+  const [clientPanelProject, setClientPanelProject] = useState<Project | null>(null)
+  const [updatesProject, setUpdatesProject] = useState<Project | null>(null)
   const [form, setForm] = useState<ProjectFormState>(EMPTY_FORM)
 
   const { data: projects = [], isLoading, isError, error, refetch } = useQuery({
@@ -325,28 +340,49 @@ export function ProjectsPage() {
                 >
                   Open board →
                 </Link>
-                {canManageProjects && (
+                {canEditTasks && (
                   <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
                       variant="ghost"
-                      aria-label={`Edit ${project.name}`}
-                      onClick={() => openEdit(project)}
+                      aria-label={`Team updates for ${project.name}`}
+                      onClick={() => setUpdatesProject(project)}
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Team updates
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Delete ${project.name}`}
-                      onClick={() => {
-                        if (window.confirm(`Delete project "${project.name}"?`)) {
-                          deleteMutation.mutate(project.id)
-                        }
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-                    </Button>
+                    {canManageProjects && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Client access for ${project.name}`}
+                          onClick={() => setClientPanelProject(project)}
+                        >
+                          <Shield className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Edit ${project.name}`}
+                          onClick={() => openEdit(project)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Delete ${project.name}`}
+                          onClick={() => {
+                            if (window.confirm(`Delete project "${project.name}"?`)) {
+                              deleteMutation.mutate(project.id)
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -443,6 +479,435 @@ export function ProjectsPage() {
           </form>
         </Modal>
       )}
+
+      <Modal
+        open={Boolean(updatesProject)}
+        onClose={() => setUpdatesProject(null)}
+        title={`Team updates${updatesProject ? ` · ${updatesProject.name}` : ''}`}
+        maxWidthClass="max-w-2xl"
+      >
+        {updatesProject && <ClientUpdatesPanel project={updatesProject} />}
+      </Modal>
+
+      <Modal
+        open={Boolean(clientPanelProject)}
+        onClose={() => setClientPanelProject(null)}
+        title={`Client access${clientPanelProject ? ` · ${clientPanelProject.name}` : ''}`}
+        maxWidthClass="max-w-3xl"
+      >
+        {clientPanelProject && (
+          <ClientAccessPanel
+            project={clientPanelProject}
+            onClose={() => setClientPanelProject(null)}
+          />
+        )}
+      </Modal>
+    </div>
+  )
+}
+
+function ClientUpdatesPanel({ project }: { project: Project }) {
+  const { showToast } = useToast()
+  const queryClient = useQueryClient()
+  const [title, setTitle] = useState('')
+  const [message, setMessage] = useState('')
+  const [validationError, setValidationError] = useState('')
+  const queryKey = ['projects', project.id, 'client-updates']
+
+  const updatesQuery = useQuery({
+    queryKey,
+    queryFn: () => api.get<ClientUpdate[]>(`/projects/${project.id}/client-updates/`),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      api.post<ClientUpdate>(`/projects/${project.id}/client-updates/`, {
+        title: title.trim(),
+        message: message.trim(),
+      }),
+    onSuccess: (update) => {
+      queryClient.setQueryData<ClientUpdate[]>(queryKey, (updates) => [
+        update,
+        ...(updates ?? []).filter((item) => item.id !== update.id),
+      ])
+      queryClient.invalidateQueries({ queryKey: ['client-projects'] })
+      setTitle('')
+      setMessage('')
+      setValidationError('')
+      showToast('Client update posted.', 'success')
+    },
+    onError: (error) => {
+      showToast(
+        error instanceof ApiError ? error.message : 'Could not post client update.',
+        'error',
+      )
+    },
+  })
+
+  const submitUpdate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!title.trim() || !message.trim()) {
+      setValidationError('Enter a title and a non-empty update message.')
+      return
+    }
+    setValidationError('')
+    updateMutation.mutate()
+  }
+
+  return (
+    <div className="max-h-[75vh] space-y-5 overflow-y-auto pr-1">
+      <form className="space-y-3" onSubmit={submitUpdate}>
+        <Input
+          aria-label="Update title"
+          placeholder="Update title"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          required
+        />
+        <textarea
+          aria-label="Update message"
+          rows={4}
+          placeholder="Share a concise, client-facing project update..."
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          required
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+        />
+        {validationError && (
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+            {validationError}
+          </p>
+        )}
+        <Button
+          type="submit"
+          loading={updateMutation.isPending}
+          disabled={!title.trim() || !message.trim()}
+        >
+          Post Update
+        </Button>
+      </form>
+
+      {updatesQuery.isLoading && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Loading team updates…
+        </p>
+      )}
+      {updatesQuery.isError && (
+        <ErrorState
+          message={
+            updatesQuery.error instanceof Error
+              ? updatesQuery.error.message
+              : 'Could not load team updates.'
+          }
+          onRetry={() => void updatesQuery.refetch()}
+        />
+      )}
+      {updatesQuery.data?.length ? (
+        <ol className="space-y-3">
+          {updatesQuery.data.map((update) => (
+            <li
+              key={update.id}
+              className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {update.title}
+                </p>
+                <time className="text-xs text-slate-500 dark:text-slate-400">
+                  {formatDateTime(update.created_at)}
+                </time>
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Posted by {update.author_name}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
+                {update.message}
+              </p>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        !updatesQuery.isLoading &&
+        !updatesQuery.isError && (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            No updates have been posted yet.
+          </p>
+        )
+      )}
+    </div>
+  )
+}
+
+function ClientAccessPanel({
+  project,
+  onClose,
+}: {
+  project: Project
+  onClose: () => void
+}) {
+  const { showToast } = useToast()
+  const queryClient = useQueryClient()
+  const [identifier, setIdentifier] = useState('')
+  const [milestoneTitle, setMilestoneTitle] = useState('')
+  const [milestoneDueDate, setMilestoneDueDate] = useState('')
+  const [showRisk, setShowRisk] = useState(project.show_risk_to_client)
+  const [shareTasks, setShareTasks] = useState(project.share_task_list_with_client)
+
+  useEffect(() => {
+    setShowRisk(project.show_risk_to_client)
+    setShareTasks(project.share_task_list_with_client)
+  }, [project.id, project.show_risk_to_client, project.share_task_list_with_client])
+
+  const accessQuery = useQuery({
+    queryKey: ['projects', project.id, 'client-access'],
+    queryFn: () =>
+      api.get<ProjectClientAccess[]>(`/projects/${project.id}/client-access/`),
+  })
+  const milestonesQuery = useQuery({
+    queryKey: ['projects', project.id, 'milestones'],
+    queryFn: () => api.get<ProjectMilestone[]>(`/projects/${project.id}/milestones/`),
+  })
+
+  const refreshClientProject = () => {
+    queryClient.invalidateQueries({ queryKey: ['projects'] })
+    queryClient.invalidateQueries({ queryKey: ['client-projects'] })
+  }
+  const refreshPanel = () => {
+    queryClient.invalidateQueries({ queryKey: ['projects', project.id, 'client-access'] })
+    queryClient.invalidateQueries({ queryKey: ['projects', project.id, 'milestones'] })
+    refreshClientProject()
+  }
+  const handleError = (error: unknown, fallback: string) => {
+    showToast(error instanceof ApiError ? error.message : fallback, 'error')
+  }
+
+  const inviteMutation = useMutation({
+    mutationFn: () => {
+      const value = identifier.trim()
+      return api.post<ProjectClientAccess>(
+        `/projects/${project.id}/client-access/`,
+        value.includes('@') ? { email: value } : { username: value },
+      )
+    },
+    onSuccess: () => {
+      setIdentifier('')
+      refreshPanel()
+      showToast('Client project access granted.', 'success')
+    },
+    onError: (error) => handleError(error, 'Could not grant client access.'),
+  })
+  const removeMutation = useMutation({
+    mutationFn: (userId: number) =>
+      api.delete(`/projects/${project.id}/client-access/${userId}/`),
+    onSuccess: () => {
+      refreshPanel()
+      showToast('Client project access removed.', 'success')
+    },
+    onError: (error) => handleError(error, 'Could not remove client access.'),
+  })
+  const optionsMutation = useMutation({
+    mutationFn: (values: { show_risk_to_client?: boolean; share_task_list_with_client?: boolean }) =>
+      api.patch<Project>(`/projects/${project.id}/`, values),
+    onSuccess: (updated) => {
+      setShowRisk(updated.show_risk_to_client)
+      setShareTasks(updated.share_task_list_with_client)
+      refreshClientProject()
+    },
+    onError: (error) => handleError(error, 'Could not update client visibility.'),
+  })
+  const milestoneMutation = useMutation({
+    mutationFn: () =>
+      api.post<ProjectMilestone>(`/projects/${project.id}/milestones/`, {
+        title: milestoneTitle.trim(),
+        due_date: milestoneDueDate || null,
+      }),
+    onSuccess: () => {
+      setMilestoneTitle('')
+      setMilestoneDueDate('')
+      refreshPanel()
+      showToast('Milestone added.', 'success')
+    },
+    onError: (error) => handleError(error, 'Could not add milestone.'),
+  })
+  const removeMilestoneMutation = useMutation({
+    mutationFn: (milestoneId: number) =>
+      api.delete(`/projects/${project.id}/milestones/${milestoneId}/`),
+    onSuccess: () => refreshPanel(),
+    onError: (error) => handleError(error, 'Could not remove milestone.'),
+  })
+
+  const panelError = accessQuery.error ?? milestonesQuery.error
+
+  return (
+    <div className="max-h-[75vh] space-y-5 overflow-y-auto pr-1">
+      {(accessQuery.isLoading || milestonesQuery.isLoading) && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Loading client settings…
+        </p>
+      )}
+      {panelError && (
+        <ErrorState
+          message={panelError instanceof Error ? panelError.message : 'Could not load client settings.'}
+          onRetry={() => {
+            void accessQuery.refetch()
+            void milestonesQuery.refetch()
+          }}
+        />
+      )}
+
+      <section className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          Portal visibility
+        </h3>
+        <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={showRisk}
+            disabled={optionsMutation.isPending}
+            onChange={(event) => {
+              const next = event.target.checked
+              setShowRisk(next)
+              optionsMutation.mutate(
+                { show_risk_to_client: next },
+                { onError: () => setShowRisk(!next) },
+              )
+            }}
+          />
+          <span>Show model delay-risk level and explanation to clients</span>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={shareTasks}
+            disabled={optionsMutation.isPending}
+            onChange={(event) => {
+              const next = event.target.checked
+              setShareTasks(next)
+              optionsMutation.mutate(
+                { share_task_list_with_client: next },
+                { onError: () => setShareTasks(!next) },
+              )
+            }}
+          />
+          <span>Share task titles, status, and due dates (no assignees or task details)</span>
+        </label>
+      </section>
+
+      <section className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          Project clients
+        </h3>
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (identifier.trim()) inviteMutation.mutate()
+          }}
+        >
+          <Input
+            aria-label="Client username or email"
+            placeholder="Username or email"
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+            required
+          />
+          <Button type="submit" loading={inviteMutation.isPending}>
+            Invite client
+          </Button>
+        </form>
+        {accessQuery.data?.length ? (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {accessQuery.data.map((access) => (
+              <li
+                key={access.user_id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+              >
+                <span className="text-slate-700 dark:text-slate-200">
+                  @{access.username} · {access.email}
+                </span>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  loading={removeMutation.isPending}
+                  onClick={() => removeMutation.mutate(access.user_id)}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          !accessQuery.isLoading && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              No client accounts have access to this project.
+            </p>
+          )
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          Public milestones
+        </h3>
+        <form
+          className="grid gap-2 sm:grid-cols-[1fr_auto_auto]"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (milestoneTitle.trim()) milestoneMutation.mutate()
+          }}
+        >
+          <Input
+            aria-label="Milestone title"
+            placeholder="Milestone title"
+            value={milestoneTitle}
+            onChange={(event) => setMilestoneTitle(event.target.value)}
+            required
+          />
+          <Input
+            aria-label="Milestone due date"
+            type="date"
+            value={milestoneDueDate}
+            onChange={(event) => setMilestoneDueDate(event.target.value)}
+          />
+          <Button type="submit" loading={milestoneMutation.isPending}>
+            Add milestone
+          </Button>
+        </form>
+        {milestonesQuery.data?.length ? (
+          <ul className="space-y-2">
+            {milestonesQuery.data.map((milestone) => (
+              <li
+                key={milestone.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm"
+              >
+                <span className="text-slate-700 dark:text-slate-200">
+                  {milestone.title} · {milestone.status}
+                  {milestone.due_date ? ` · ${formatDate(milestone.due_date)}` : ''}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => removeMilestoneMutation.mutate(milestone.id)}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          !milestonesQuery.isLoading && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              No public milestones yet.
+            </p>
+          )
+        )}
+      </section>
+
+      <div className="flex justify-end">
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
+      </div>
     </div>
   )
 }

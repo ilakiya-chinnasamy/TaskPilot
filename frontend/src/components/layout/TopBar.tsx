@@ -7,8 +7,10 @@ import { useWorkspace } from '../../context/WorkspaceContext'
 import { api } from '../../lib/api'
 import { Badge } from '../ui'
 import { ROLE_TONES } from '../../lib/formatters'
+import { useAuth } from '../../context/AuthContext'
 
 export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
+  const { user } = useAuth()
   const { workspaces, activeWorkspaceId, setActiveWorkspaceId, myRole } = useWorkspace()
   const { theme, setTheme } = useTheme()
 
@@ -39,7 +41,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
           <Menu className="h-5 w-5" />
         </button>
 
-        <div className="flex items-center gap-2">
+        {!user?.is_client && <div className="flex items-center gap-2">
           <label htmlFor="workspace-switcher" className="sr-only">
             Active workspace
           </label>
@@ -66,7 +68,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
               {myRole}
             </Badge>
           )}
-        </div>
+        </div>}
       </div>
 
       <div className="flex items-center gap-2">

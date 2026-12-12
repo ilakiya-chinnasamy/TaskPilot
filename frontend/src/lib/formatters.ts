@@ -64,6 +64,7 @@ export const ROLE_TONES: Record<WorkspaceRole, BadgeTone> = {
   admin: 'sky',
   member: 'emerald',
   viewer: 'slate',
+  client: 'sky',
 }
 
 export function formatDate(value: string | null | undefined): string {
@@ -74,6 +75,19 @@ export function formatDate(value: string | null | undefined): string {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+  })
+}
+
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   })
 }
 

@@ -13,6 +13,7 @@ class NotificationViewSet(
     viewsets.GenericViewSet,
 ):
     serializer_class = NotificationSerializer
+    allow_client_notifications = True
 
     def get_queryset(self):
         qs = Notification.objects.filter(user=self.request.user).select_related("task")

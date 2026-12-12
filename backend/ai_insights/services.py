@@ -557,7 +557,9 @@ def generate_project_plan_preview(
     else:
         eligible_members = [
             m
-            for m in workspace.members.filter(is_active=True).order_by("username")
+            for m in workspace.members.filter(is_active=True)
+            .exclude(workspace_memberships__role=WorkspaceMembership.Role.CLIENT)
+            .order_by("username")
             if m.has_usable_password()
         ]
 

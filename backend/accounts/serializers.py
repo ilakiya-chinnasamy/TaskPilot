@@ -9,6 +9,7 @@ from .models import User
 
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
+    is_client = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -20,11 +21,15 @@ class UserSerializer(serializers.ModelSerializer):
             "last_name",
             "full_name",
             "job_title",
+            "is_client",
         ]
         read_only_fields = ["id", "username", "full_name"]
 
     def get_full_name(self, obj):
         return obj.get_full_name().strip()
+
+    def get_is_client(self, obj):
+        return obj.workspace_memberships.filter(role="client").exists()
 
     def validate_email(self, value):
         qs = User.objects.filter(email__iexact=value)

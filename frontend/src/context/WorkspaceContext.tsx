@@ -23,7 +23,7 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined)
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     const raw = localStorage.getItem(ACTIVE_WS_KEY)
     if (!raw) return null
@@ -38,7 +38,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   } = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => fetchAllPages<Workspace>('/workspaces/'),
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !user?.is_client,
   })
 
   useEffect(() => {

@@ -6,11 +6,78 @@ from rest_framework.test import APITestCase
 from accounts.models import User
 from projects.models import Project
 from tasks.models import Task
-from workspaces.models import Workspace
+from workspaces.models import Workspace, WorkspaceMembership
 from .models import Notification
 
 
 class NotificationTests(APITestCase):
+    def test_internal_user_sees_only_their_own_notifications(self):
+        user = User.objects.create_user("internal", "internal@example.com", "pw")
+        other_user = User.objects.create_user("other", "other@example.com", "pw")
+        Workspace.objects.create(name="Internal workspace", owner=user)
+        own_notification = Notification.objects.create(user=user, message="Own")
+        Notification.objects.create(user=other_user, message="Private")
+
+        self.client.force_authenticate(user)
+        response = self.client.get("/api/notifications/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in response.data["results"]],
+            [own_notification.id],
+        )
+
+    def test_client_can_read_and_mark_only_their_own_notifications(self):
+        owner = User.objects.create_user("owner", "owner@example.com", "pw")
+        client_user = User.objects.create_user("client", "client@example.com", "pw")
+        other_user = User.objects.create_user("other", "other@example.com", "pw")
+        workspace = Workspace.objects.create(name="Client workspace", owner=owner)
+        WorkspaceMembership.objects.create(
+            workspace=workspace,
+            user=client_user,
+            role=WorkspaceMembership.Role.CLIENT,
+        )
+        own_notification = Notification.objects.create(
+            user=client_user,
+            message="Client update",
+        )
+        other_notification = Notification.objects.create(
+            user=other_user,
+            message="Private notification",
+        )
+
+        self.client.force_authenticate(client_user)
+        response = self.client.get("/api/notifications/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in response.data["results"]],
+            [own_notification.id],
+        )
+        self.assertEqual(
+            self.client.get("/api/notifications/unread_count/").data["unread_count"],
+            1,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/notifications/{own_notification.id}/mark_read/"
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/notifications/{other_notification.id}/mark_read/"
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/notifications/{own_notification.id}/",
+                {"is_read": True},
+                format="json",
+            ).status_code,
+            403,
+        )
+
     def test_mark_all_read(self):
         user = User.objects.create_user("asha", "a@example.com", "pw")
         Notification.objects.create(user=user, message="Hello")

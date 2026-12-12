@@ -1,8 +1,8 @@
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.permissions import ClientAwareIsAuthenticated
 from .assistant import AssistantServiceError
 
 from .serializers import (
@@ -42,7 +42,7 @@ def _error_response(exc: Exception):
 
 
 class InsightsStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def get(self, request):
         api_key = get_gemini_api_key()
@@ -62,7 +62,7 @@ class InsightsStatusView(APIView):
         )
 
 class MLInsightsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def get(self, request):
         serializer = MLInsightsRequestSerializer(data=request.query_params)
@@ -81,7 +81,7 @@ class MLInsightsView(APIView):
 
 
 class AnalyzeInsightsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def post(self, request):
         serializer = AnalyzeInsightsRequestSerializer(data=request.data)
@@ -103,7 +103,7 @@ class AnalyzeInsightsView(APIView):
 
 
 class AskInsightsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def post(self, request):
         serializer = AskFollowupRequestSerializer(data=request.data)
@@ -129,7 +129,7 @@ class AskInsightsView(APIView):
 
 
 class TaskBreakdownView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def post(self, request):
         serializer = TaskBreakdownRequestSerializer(data=request.data)
@@ -151,7 +151,7 @@ class TaskBreakdownView(APIView):
 
 
 class ProjectPlannerPreviewView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def post(self, request):
         serializer = ProjectPlanPreviewRequestSerializer(data=request.data)
@@ -179,7 +179,7 @@ class ProjectPlannerPreviewView(APIView):
 
 
 class ProjectPlannerApproveView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ClientAwareIsAuthenticated]
 
     def post(self, request):
         serializer = ProjectPlanApproveRequestSerializer(data=request.data)

@@ -3,14 +3,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .assistant import (
-    AssistantServiceError,
-    get_anthropic_api_key,
-    get_anthropic_model,
-)
+from .assistant import AssistantServiceError
+
 from .serializers import (
     AnalyzeInsightsRequestSerializer,
     AskFollowupRequestSerializer,
+    ProjectPlanApproveRequestSerializer,
+    ProjectPlanPreviewRequestSerializer,
     TaskBreakdownRequestSerializer,
 )
 from .serializers_ml import MLInsightsRequestSerializer
@@ -19,7 +18,9 @@ from .services import (
     GeminiServiceError,
     ProjectNotFoundError,
     WorkspaceNotFoundError,
+    approve_project_plan,
     ask_insights_followup,
+    generate_project_plan_preview,
     generate_task_breakdown,
     generate_workspace_insights,
     get_gemini_api_key,
@@ -45,20 +46,20 @@ class InsightsStatusView(APIView):
 
     def get(self, request):
         api_key = get_gemini_api_key()
-        assistant_api_key = get_anthropic_api_key()
-        assistant_configured = bool(
-            assistant_api_key and not assistant_api_key.startswith("replace-with-")
-        )
-        return Response(
-            {
-                "configured": bool(api_key and not api_key.startswith("replace-with-")),
-                "model": get_gemini_model(),
-                "assistant_configured": assistant_configured,
-                "assistant_model": get_anthropic_model(),
-                "assistant_provider": "claude" if assistant_configured else "rules",
-            }
+
+        configured = bool(
+            api_key and not api_key.startswith("replace-with-")
         )
 
+        return Response(
+            {
+                "configured": configured,
+                "model": get_gemini_model(),
+                "assistant_configured": configured,
+                "assistant_model": get_gemini_model(),
+                "assistant_provider": "gemini" if configured else "rules",
+            }
+        )
 
 class MLInsightsView(APIView):
     permission_classes = [IsAuthenticated]
@@ -146,4 +147,45 @@ class TaskBreakdownView(APIView):
             ProjectNotFoundError,
             GeminiServiceError,
         ) as exc:
+            return _error_response(exc)
+
+
+class ProjectPlannerPreviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ProjectPlanPreviewRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = generate_project_plan_preview(
+                request.user,
+                workspace_id=serializer.validated_data["workspace_id"],
+                title=serializer.validated_data["title"],
+                description=serializer.validated_data["description"],
+                expected_completion_period=serializer.validated_data[
+                    "expected_completion_period"
+                ],
+                team_size=serializer.validated_data["team_size"],
+                category=serializer.validated_data.get("category", ""),
+                member_ids=serializer.validated_data.get("member_ids"),
+            )
+            return Response(result, status=status.HTTP_200_OK)
+        except (
+            GeminiConfigurationError,
+            WorkspaceNotFoundError,
+            GeminiServiceError,
+        ) as exc:
+            return _error_response(exc)
+
+
+class ProjectPlannerApproveView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ProjectPlanApproveRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = approve_project_plan(request.user, serializer.validated_data)
+            return Response(result, status=status.HTTP_201_CREATED)
+        except WorkspaceNotFoundError as exc:
             return _error_response(exc)

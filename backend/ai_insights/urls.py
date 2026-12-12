@@ -5,6 +5,8 @@ from .views import (
     AskInsightsView,
     InsightsStatusView,
     MLInsightsView,
+    ProjectPlannerApproveView,
+    ProjectPlannerPreviewView,
     TaskBreakdownView,
 )
 
@@ -14,4 +16,6 @@ urlpatterns = [
     path("analyze/", AnalyzeInsightsView.as_view(), name="insights-analyze"),
     path("ask/", AskInsightsView.as_view(), name="insights-ask"),
     path("breakdown/", TaskBreakdownView.as_view(), name="insights-breakdown"),
+    path("planner/preview/", ProjectPlannerPreviewView.as_view(), name="insights-planner-preview"),
+    path("planner/approve/", ProjectPlannerApproveView.as_view(), name="insights-planner-approve"),
 ]

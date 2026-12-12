@@ -10,9 +10,9 @@ export type BadgeTone =
 
 const TONES: Record<BadgeTone, string> = {
   slate:
-    'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    'border border-[#E5E7E5] bg-[#F3F4F3] text-[#222222]',
   indigo:
-    'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+    'border border-[#B7D2C0] bg-[#F0F8F3] text-[#087A38]',
   emerald:
     'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
   amber:

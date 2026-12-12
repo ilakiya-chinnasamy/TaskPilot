@@ -158,3 +158,130 @@ class TaskTests(APITestCase):
         )
         self.assertEqual(bulk_res.status_code, 200)
         self.assertEqual(bulk_res.data["updated"], 1)
+
+    def test_card_lifecycle_review_column_comments_and_project_assignee_scope(self):
+        dev2 = User.objects.create_user("dev2", "d2@example.com", "pw")
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=dev2, role="member"
+        )
+        scoped_project = Project.objects.create(
+            workspace=self.workspace,
+            name="Scoped Board",
+            restrict_to_members=True,
+            created_by=self.owner,
+        )
+        scoped_project.members.add(self.dev)
+
+        other_ws = Workspace.objects.create(name="Other WS", owner=self.outsider)
+        other_project = Project.objects.create(
+            workspace=other_ws, name="Other Proj", created_by=self.outsider
+        )
+
+        self.client.force_authenticate(self.dev)
+        # Assigning to workspace member dev2 who is NOT in scoped_project.members fails
+        bad_assign = self.client.post(
+            "/api/tasks/",
+            {
+                "project": scoped_project.id,
+                "title": "Restricted Card",
+                "assignee": dev2.id,
+            },
+            format="json",
+        )
+        self.assertEqual(bad_assign.status_code, 400)
+
+        # Bad start_date > due_date rejected
+        bad_dates = self.client.post(
+            "/api/tasks/",
+            {
+                "project": scoped_project.id,
+                "title": "Date Check",
+                "start_date": "2026-12-20",
+                "due_date": "2026-12-10",
+            },
+            format="json",
+        )
+        self.assertEqual(bad_dates.status_code, 400)
+
+        # Valid card creation
+        create_res = self.client.post(
+            "/api/tasks/",
+            {
+                "project": scoped_project.id,
+                "title": "Build Kanban Card",
+                "description": "Implement card modal",
+                "priority": "high",
+                "start_date": "2026-12-10",
+                "due_date": "2026-12-15",
+                "assignee": self.dev.id,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, 201)
+        task_id = create_res.data["id"]
+
+        # Move through Review and Completed
+        review_res = self.client.patch(
+            f"/api/tasks/{task_id}/", {"status": "review"}, format="json"
+        )
+        self.assertEqual(review_res.status_code, 200)
+        self.assertEqual(review_res.data["status"], "review")
+
+        done_res = self.client.patch(
+            f"/api/tasks/{task_id}/", {"status": "done"}, format="json"
+        )
+        self.assertEqual(done_res.status_code, 200)
+        self.assertEqual(done_res.data["status"], "done")
+        self.assertIsNotNone(done_res.data["completed_at"])
+
+        # Add comment
+        comment_res = self.client.post(
+            f"/api/tasks/{task_id}/comments/",
+            {"body": "Ready for QA verification."},
+            format="json",
+        )
+        self.assertEqual(comment_res.status_code, 201)
+        self.assertEqual(comment_res.data["author_username"], "dev")
+
+        comments_list = self.client.get(f"/api/tasks/{task_id}/comments/")
+        self.assertEqual(comments_list.status_code, 200)
+        self.assertEqual(len(comments_list.data), 1)
+
+        # Cross-project / non-project-member access rejected (dev2 not in scoped_project)
+        self.client.force_authenticate(dev2)
+        self.assertEqual(
+            self.client.get(f"/api/tasks/{task_id}/").status_code, 404
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/tasks/{task_id}/comments/", {"body": "Sneak"}, format="json"
+            ).status_code,
+            404,
+        )
+
+        # Cross-workspace access rejected
+        self.assertEqual(
+            self.client.post(
+                "/api/tasks/",
+                {"project": other_project.id, "title": "Cross WS"},
+                format="json",
+            ).status_code,
+            404,
+        )
+
+        # Viewer cannot comment or delete
+        self.client.force_authenticate(self.viewer)
+        self.assertEqual(
+            self.client.post(
+                "/api/tasks/",
+                {"project": self.project.id, "title": "Viewer Card"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        # Creator (dev) can delete card
+        self.client.force_authenticate(self.dev)
+        self.assertEqual(
+            self.client.delete(f"/api/tasks/{task_id}/").status_code, 204
+        )

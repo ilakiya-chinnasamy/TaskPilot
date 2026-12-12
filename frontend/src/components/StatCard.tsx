@@ -14,7 +14,7 @@ export function StatCard({
   value,
   subtitle,
   icon,
-  accent = 'text-indigo-600 dark:text-indigo-400',
+  accent = 'text-[#087A38]',
 }: StatCardProps) {
   return (
     <Card className="flex items-start justify-between gap-4">

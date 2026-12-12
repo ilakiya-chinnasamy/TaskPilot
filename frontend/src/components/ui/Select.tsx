@@ -24,7 +24,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
       {label && (
         <label
           htmlFor={selectId}
-          className="text-xs font-medium text-slate-700 dark:text-slate-300"
+          className="text-xs font-medium text-[#222222]"
         >
           {label}
         </label>
@@ -33,10 +33,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
         ref={ref}
         id={selectId}
         aria-invalid={Boolean(error)}
-        className={`h-9 w-full rounded-lg border bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 dark:bg-slate-900 dark:text-slate-100 ${
+        className={`h-10 w-full rounded-lg border border-[#E5E7E5] bg-white px-3 text-sm text-[#222222] focus:outline-none focus:ring-2 ${
           error
-            ? 'border-rose-500 focus:ring-rose-500/30'
-            : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/20 dark:border-slate-700'
+            ? 'border-[#B42318] focus:border-[#B42318] focus:ring-[#B42318]/15'
+            : 'focus:border-[#087A38] focus:ring-[#087A38]/15'
         } ${className}`}
         {...rest}
       >

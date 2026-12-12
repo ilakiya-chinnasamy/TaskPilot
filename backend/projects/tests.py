@@ -108,3 +108,88 @@ class ProjectTests(APITestCase):
             },
         )
         self.assertEqual(bad_dates.status_code, 400)
+
+    def test_project_member_validation_user_search_and_isolation(self):
+        member2 = User.objects.create_user("member2", "m2@example.com", "pw")
+        inactive_user = User.objects.create_user(
+            "inactive_u", "in@example.com", "pw", is_active=False
+        )
+        unusable_user = User.objects.create(
+            username="service_u", email="svc@example.com", is_active=True
+        )
+        unusable_user.set_unusable_password()
+        unusable_user.save()
+
+        # Regular member cannot search assignable users or create projects
+        self.client.force_authenticate(self.member)
+        self.assertEqual(
+            self.client.get(f"/api/auth/users/?workspace={self.workspace.id}").status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/projects/",
+                {
+                    "workspace": self.workspace.id,
+                    "name": "Member Attempt",
+                    "priority": "high",
+                    "members": [self.member.id],
+                },
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        # Admin can search only active, login-capable users
+        self.client.force_authenticate(self.admin)
+        search_res = self.client.get(f"/api/auth/users/?workspace={self.workspace.id}")
+        self.assertEqual(search_res.status_code, 200)
+        usernames = {u["username"] for u in search_res.data}
+        self.assertIn("member", usernames)
+        self.assertNotIn("inactive_u", usernames)
+        self.assertNotIn("service_u", usernames)
+
+        # Nonexistent, inactive, or unusable-password users are rejected
+        for bad_members in ([999999], [inactive_user.id], [unusable_user.id]):
+            res = self.client.post(
+                "/api/projects/",
+                {
+                    "workspace": self.workspace.id,
+                    "name": "Invalid Members",
+                    "members": bad_members,
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, 400)
+
+        # Valid project with explicit member list [self.member]
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=member2, role="member"
+        )
+        created = self.client.post(
+            "/api/projects/",
+            {
+                "workspace": self.workspace.id,
+                "name": "Scoped Project",
+                "priority": "high",
+                "members": [self.member.id],
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.data["priority"], "high")
+        self.assertTrue(created.data["restrict_to_members"])
+        project_id = created.data["id"]
+
+        # Assigned member can access; unassigned workspace member2 gets 404
+        self.client.force_authenticate(self.member)
+        self.assertEqual(
+            self.client.get(f"/api/projects/{project_id}/").status_code, 200
+        )
+
+        self.client.force_authenticate(member2)
+        self.assertEqual(
+            self.client.get(f"/api/projects/{project_id}/").status_code, 404
+        )
+        list_ids = {p["id"] for p in self.client.get("/api/projects/").data["results"]}
+        self.assertNotIn(project_id, list_ids)

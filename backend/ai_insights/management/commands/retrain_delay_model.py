@@ -52,7 +52,13 @@ class Command(BaseCommand):
                     "falling back to the synthetic training dataset."
                 )
             )
-        metrics = train_model(frame, source, ARTIFACT_PATH, METRICS_PATH)
+        metrics = train_model(
+            frame,
+            source,
+            ARTIFACT_PATH,
+            METRICS_PATH,
+            usable_real_projects=len(real_data),
+        )
         self.stdout.write(
             self.style.SUCCESS(
                 f"Saved {source} {metrics['model']} model; "

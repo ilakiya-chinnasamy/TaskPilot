@@ -1,3 +1,4 @@
+from django.db.models import Q, Subquery
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
@@ -47,7 +48,57 @@ def _resolve_workspace(obj):
         return obj.workspace
     if hasattr(obj, "project"):
         return obj.project.workspace
+    if hasattr(obj, "task"):
+        return obj.task.project.workspace
     return None
+
+
+def _resolve_project(obj):
+    if hasattr(obj, "workspace") and hasattr(obj, "restrict_to_members"):
+        return obj
+    if hasattr(obj, "project"):
+        return obj.project
+    if hasattr(obj, "task"):
+        return obj.task.project
+    return None
+
+
+def user_can_access_project(user, project):
+    if not user or not user.is_authenticated or project is None:
+        return False
+    role = get_workspace_role(user, project.workspace)
+    if role not in ALL_ROLES:
+        return False
+    if role in ADMIN_ROLES or not getattr(project, "restrict_to_members", False):
+        return True
+    prefetched = getattr(project, "_prefetched_objects_cache", {}).get("members")
+    if prefetched is not None:
+        return any(member.id == user.id for member in prefetched)
+    return project.members.filter(pk=user.id).exists()
+
+
+def accessible_projects_queryset(user, base_queryset=None):
+    from projects.models import Project
+
+    qs = base_queryset if base_queryset is not None else Project.objects.all()
+    if not user or not user.is_authenticated:
+        return qs.none()
+
+    member_ws_ids = Workspace.objects.filter(members=user).values("id")
+    admin_ws_ids = Workspace.objects.filter(
+        Q(owner=user)
+        | Q(memberships__user=user, memberships__role__in=ADMIN_ROLES)
+    ).values("id")
+
+    return (
+        qs.filter(workspace_id__in=Subquery(member_ws_ids))
+        .filter(
+            Q(workspace_id__in=Subquery(admin_ws_ids))
+            | Q(restrict_to_members=False)
+            | Q(members=user)
+        )
+        .distinct()
+    )
 
 
 class WorkspacePermission(BasePermission):
@@ -90,10 +141,9 @@ class ProjectPermission(BasePermission):
         return True
 
     def has_object_permission(self, request, view, obj):
-        workspace = _resolve_workspace(obj)
-        role = get_workspace_role(request.user, workspace)
-        if role not in ALL_ROLES:
+        if not user_can_access_project(request.user, obj):
             return False
+        role = get_workspace_role(request.user, obj.workspace)
         if request.method in SAFE_METHODS:
             return True
         return role in ADMIN_ROLES
@@ -116,23 +166,25 @@ class TaskPermission(BasePermission):
             from projects.models import Project
 
             project = Project.objects.select_related("workspace").filter(pk=project_id).first()
-            workspace = project.workspace if project else None
-            role = get_workspace_role(request.user, workspace)
-            if role not in ALL_ROLES:
+            if not user_can_access_project(request.user, project):
                 raise NotFound("Project not found.")
+            role = get_workspace_role(request.user, project.workspace)
             return role in TASK_WRITE_ROLES
         return True
 
     def has_object_permission(self, request, view, obj):
-        workspace = _resolve_workspace(obj)
-        role = get_workspace_role(request.user, workspace)
-        if role not in ALL_ROLES:
+        project = _resolve_project(obj)
+        if not user_can_access_project(request.user, project):
             return False
+        role = get_workspace_role(request.user, project.workspace)
         if request.method in SAFE_METHODS:
             return True
         if request.method == "DELETE":
+            if getattr(view, "action", None) == "delete_comment":
+                return role in TASK_WRITE_ROLES
+            creator_id = getattr(obj, "created_by_id", getattr(obj, "author_id", None))
             return role in ADMIN_ROLES or (
                 role == WorkspaceMembership.Role.MEMBER
-                and obj.created_by_id == request.user.id
+                and creator_id == request.user.id
             )
         return role in TASK_WRITE_ROLES

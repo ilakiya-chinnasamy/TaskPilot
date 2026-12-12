@@ -59,18 +59,18 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between border-r border-slate-200 bg-white px-3 py-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex h-full flex-col justify-between border-r border-[#E5E7E5] bg-white px-3 py-4">
       <div>
         <div className="mb-6 flex items-center justify-between px-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-sm font-bold text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#087A38] text-sm font-bold text-white">
               TP
             </div>
             <div>
-              <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
+              <p className="text-sm font-bold tracking-tight text-[#087A38]">
                 TaskPilot
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-[#626862]">
                 Intelligent PM
               </p>
             </div>
@@ -79,7 +79,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             type="button"
             aria-label="Close navigation menu"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+            className="rounded-lg p-1.5 text-[#626862] hover:bg-[#F0F8F3] lg:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -94,17 +94,17 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               className={({ isActive }) =>
                 `flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                    ? 'relative bg-[#F0F8F3] text-[#087A38]'
+                    : 'text-[#222222] hover:bg-[#F0F8F3] hover:text-[#087A38]'
                 }`
               }
             >
               <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="h-4 w-4 shrink-0 text-[#087A38]" />
                 {label}
               </span>
               {badge !== undefined && (
-                <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                <span className="rounded-full bg-[#087A38] px-2 py-0.5 text-[11px] font-semibold text-white">
                   {badge}
                 </span>
               )}

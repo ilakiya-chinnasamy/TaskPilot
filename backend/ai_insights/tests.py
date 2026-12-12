@@ -93,7 +93,7 @@ class AiInsightsTests(APITestCase):
                 "configured": False,
                 "model": "gemini-4-hydrogen",
                 "assistant_configured": False,
-                "assistant_model": "claude-sonnet-4-5",
+                "assistant_model": "gemini-4-hydrogen",
                 "assistant_provider": "rules",
             },
         )
@@ -151,7 +151,7 @@ class AiInsightsTests(APITestCase):
             call_kwargs["response_format"]["mime_type"], "application/json"
         )
 
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(GEMINI_API_KEY="")
     def test_ask_uses_permission_scoped_rule_based_fallback(self):
         self.client.force_authenticate(self.owner)
         res = self.client.post(
@@ -166,12 +166,12 @@ class AiInsightsTests(APITestCase):
         self.assertIn("Fix auth refresh bug", res.data["answer"])
 
     @override_settings(
-        ANTHROPIC_API_KEY="test-key",
-        ANTHROPIC_MODEL="claude-test-model",
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-test-model",
     )
-    @patch("ai_insights.assistant.anthropic.Anthropic")
-    def test_ask_uses_claude_with_only_accessible_workspace_data(
-        self, mock_anthropic
+    @patch("ai_insights.assistant.genai.Client")
+    def test_ask_uses_gemini_with_only_accessible_workspace_data(
+        self, mock_client_cls
     ):
         private_workspace = Workspace.objects.create(
             name="Private Workspace", owner=self.outsider
@@ -182,10 +182,10 @@ class AiInsightsTests(APITestCase):
             created_by=self.outsider,
         )
         mock_client = MagicMock()
-        mock_client.messages.create.return_value = SimpleNamespace(
-            content=[SimpleNamespace(type="text", text="The app has an overdue task.")]
+        mock_client.models.generate_content.return_value = SimpleNamespace(
+            text="The app has an overdue task."
         )
-        mock_anthropic.return_value = mock_client
+        mock_client_cls.return_value = mock_client
 
         self.client.force_authenticate(self.owner)
         response = self.client.post(
@@ -202,14 +202,13 @@ class AiInsightsTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["provider"], "claude")
+        self.assertEqual(response.data["provider"], "gemini")
         self.assertTrue(response.data["ai_generated"])
-        self.assertEqual(response.data["model"], "claude-test-model")
-        mock_anthropic.assert_called_once_with(api_key="test-key")
-        call_kwargs = mock_client.messages.create.call_args.kwargs
-        self.assertEqual(call_kwargs["model"], "claude-test-model")
-        self.assertIn("Mobile App", call_kwargs["messages"][-1]["content"])
-        self.assertNotIn("Secret Project", call_kwargs["messages"][-1]["content"])
+        self.assertEqual(response.data["model"], "gemini-test-model")
+        call_kwargs = mock_client.models.generate_content.call_args.kwargs
+        self.assertEqual(call_kwargs["model"], "gemini-test-model")
+        self.assertIn("Mobile App", call_kwargs["contents"])
+        self.assertNotIn("Secret Project", call_kwargs["contents"])
 
     @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-4-hydrogen")
     @patch("ai_insights.services.genai.Client")
@@ -404,3 +403,207 @@ class AiInsightsTests(APITestCase):
         self.assertEqual(demo_workspace.members.count(), 3)
         self.assertEqual(demo_workspace.projects.count(), 3)
         self.assertEqual(Task.objects.filter(project__workspace=demo_workspace).count(), 7)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-4-hydrogen")
+    @patch("ai_insights.services.genai.Client")
+    def test_ai_planner_preview_and_approve_enforces_admin_and_no_invented_users(
+        self, mock_client_cls
+    ):
+        # Regular member cannot access planner preview or approve
+        self.client.force_authenticate(self.dev)
+        self.assertEqual(
+            self.client.post(
+                "/api/insights/planner/preview/",
+                {
+                    "workspace_id": self.workspace.id,
+                    "title": "Blocked Attempt",
+                    "description": "Member attempt",
+                    "expected_completion_period": "2 weeks",
+                    "team_size": 2,
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        mock_plan = {
+            "project_name": "Billing Revamp",
+            "project_description": "Upgrade billing and invoicing workflow.",
+            "recommended_priority": "high",
+            "summary": "Two-milestone rollout over 14 days.",
+            "milestones": [
+                {
+                    "title": "API & Schema",
+                    "description": "Core models and endpoints",
+                    "target_day_offset": 7,
+                }
+            ],
+            "tasks": [
+                {
+                    "title": "Build invoice endpoint",
+                    "description": "Create REST endpoints",
+                    "priority": "high",
+                    "start_day_offset": 0,
+                    "due_day_offset": 5,
+                    "suggested_assignee_username": "dev",
+                    "milestone_title": "API & Schema",
+                    "subtasks": ["Write serializer", "Add tests"],
+                },
+                {
+                    "title": "Design invoice PDF",
+                    "description": "Generate PDF layout",
+                    "priority": "medium",
+                    "start_day_offset": 10,
+                    "due_day_offset": 99,  # Out-of-bounds offset clamped to 14
+                    "suggested_assignee_username": "invented_ghost_user",
+                    "milestone_title": "API & Schema",
+                    "subtasks": ["Template layout"],
+                },
+            ],
+        }
+        mock_client = MagicMock()
+        mock_client.interactions.create.return_value = SimpleNamespace(
+            id="inter_plan_1",
+            output_text=json.dumps(mock_plan),
+        )
+        mock_client_cls.return_value = mock_client
+
+        projects_before = Project.objects.count()
+        tasks_before = Task.objects.count()
+
+        self.client.force_authenticate(self.owner)
+        preview_res = self.client.post(
+            "/api/insights/planner/preview/",
+            {
+                "workspace_id": self.workspace.id,
+                "title": "Billing Revamp",
+                "description": "Upgrade billing workflow",
+                "expected_completion_period": "2 weeks",
+                "team_size": 2,
+                "category": "FinTech",
+                "member_ids": [self.dev.id],
+            },
+            format="json",
+        )
+        self.assertEqual(preview_res.status_code, status.HTTP_200_OK)
+        self.assertFalse(preview_res.data["saved"])
+        # Preview MUST NOT save anything
+        self.assertEqual(Project.objects.count(), projects_before)
+        self.assertEqual(Task.objects.count(), tasks_before)
+
+        preview_tasks = preview_res.data["tasks"]
+        self.assertEqual(preview_tasks[0]["assignee_id"], self.dev.id)
+        # Invented username must be sanitized to None
+        self.assertIsNone(preview_tasks[1]["assignee_id"])
+        self.assertIsNone(preview_tasks[1]["assignee_username"])
+        # Out-of-bounds due date clamped within project period
+        self.assertEqual(
+            preview_tasks[1]["due_date"], preview_res.data["project"]["due_date"]
+        )
+
+        # Approving with an assignee not in approved members is rejected
+        bad_approve = self.client.post(
+            "/api/insights/planner/approve/",
+            {
+                "workspace_id": self.workspace.id,
+                "name": preview_res.data["project"]["name"],
+                "description": preview_res.data["project"]["description"],
+                "priority": "high",
+                "start_date": preview_res.data["project"]["start_date"],
+                "due_date": preview_res.data["project"]["due_date"],
+                "members": [self.dev.id],
+                "tasks": [
+                    {
+                        "title": "Bad assignee task",
+                        "priority": "medium",
+                        "assignee_id": self.outsider.id,
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(bad_approve.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid admin approval persists project, tasks, and subtasks
+        approve_res = self.client.post(
+            "/api/insights/planner/approve/",
+            {
+                "workspace_id": self.workspace.id,
+                "name": preview_res.data["project"]["name"],
+                "description": preview_res.data["project"]["description"],
+                "priority": preview_res.data["project"]["priority"],
+                "status": "planning",
+                "start_date": preview_res.data["project"]["start_date"],
+                "due_date": preview_res.data["project"]["due_date"],
+                "members": [self.dev.id],
+                "tasks": preview_tasks,
+            },
+            format="json",
+        )
+        self.assertEqual(approve_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(approve_res.data["saved"])
+        self.assertEqual(approve_res.data["created_tasks_count"], 2)
+        self.assertEqual(approve_res.data["created_subtasks_count"], 3)
+        self.assertEqual(Project.objects.count(), projects_before + 1)
+        self.assertEqual(Task.objects.count(), tasks_before + 5)
+
+    def test_ml_collect_real_training_data_avoids_future_leakage(self):
+        from ai_insights.ml_services import collect_real_training_data
+        from tasks.models import TaskComment
+
+        today = timezone.localdate()
+        completed_proj = Project.objects.create(
+            workspace=self.workspace,
+            name="Historical Project",
+            status=Project.Status.COMPLETED,
+            start_date=today - timedelta(days=40),
+            due_date=today - timedelta(days=10),
+            created_by=self.owner,
+        )
+        # Task created BEFORE 75% snapshot (day -18) and completed AFTER snapshot (day -12)
+        t_early = Task.objects.create(
+            project=completed_proj,
+            title="Early task",
+            status=Task.Status.DONE,
+            created_by=self.owner,
+        )
+        Task.objects.filter(pk=t_early.pk).update(
+            created_at=timezone.now() - timedelta(days=35),
+            completed_at=timezone.now() - timedelta(days=12),
+        )
+        # Task created AFTER snapshot (day -12) -> must NOT leak into snapshot features
+        t_late = Task.objects.create(
+            project=completed_proj,
+            title="Late task",
+            status=Task.Status.DONE,
+            created_by=self.owner,
+        )
+        Task.objects.filter(pk=t_late.pk).update(
+            created_at=timezone.now() - timedelta(days=12),
+            completed_at=timezone.now() - timedelta(days=11),
+        )
+        c_late = TaskComment.objects.create(
+            task=t_early, author=self.owner, body="Post-snapshot comment"
+        )
+        TaskComment.objects.filter(pk=c_late.pk).update(
+            created_at=timezone.now() - timedelta(days=11)
+        )
+
+        df = collect_real_training_data()
+        self.assertEqual(len(df), 1)
+        row = df.iloc[0]
+        # Snapshot is at day -18: t_early was NOT yet completed at day -18, and c_late did not exist
+        self.assertEqual(row["completion_ratio"], 0.0)
+        self.assertEqual(row["comment_activity_recent_days"], 0.0)
+        self.assertEqual(row["risk"], "low")
+
+    def test_ml_artifact_has_version_metrics_and_roc_auc(self):
+        self.client.force_authenticate(self.owner)
+        res = self.client.get("/api/insights/ml/", {"workspace_id": self.workspace.id})
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data["is_baseline"])
+        self.assertEqual(res.data["prediction_kind"], "ML prediction (trained model)")
+        self.assertIn("roc_auc_ovr", res.data["model_metrics"])
+        self.assertIn("class_distribution", res.data["model_metrics"])
+        self.assertTrue(res.data["limitations"])
+        self.assertGreaterEqual(len(res.data["features"]), 13)

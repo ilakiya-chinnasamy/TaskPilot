@@ -35,6 +35,7 @@ export default function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/workspaces" element={<WorkspacesPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/projects/:projectId/board" element={<KanbanBoardPage />} />
           <Route path="/kanban" element={<KanbanBoardPage />} />
           <Route path="/list" element={<ListViewPage />} />
           <Route path="/calendar" element={<CalendarPage />} />

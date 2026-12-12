@@ -74,7 +74,10 @@ class AnalyticsTests(APITestCase):
         self.assertEqual(totals["due_soon_count"], 1)
         self.assertEqual(totals["total_estimated_hours"], 15.0)
         self.assertEqual(totals["open_estimated_hours"], 11.0)
-        self.assertEqual(res.data["status_breakdown"], {"todo": 1, "in_progress": 1, "done": 1})
+        self.assertEqual(
+            res.data["status_breakdown"],
+            {"todo": 1, "in_progress": 1, "review": 0, "done": 1},
+        )
         self.assertEqual(len(res.data["completion_trend"]), 14)
 
         per_member = {m["username"]: m for m in res.data["tasks_per_member"]}

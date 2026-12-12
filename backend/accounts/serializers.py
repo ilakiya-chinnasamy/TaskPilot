@@ -8,10 +8,23 @@ from .models import User
 
 
 class UserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ["id", "username", "email", "first_name", "last_name", "job_title"]
-        read_only_fields = ["id", "username"]
+        fields = [
+            "id",
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "full_name",
+            "job_title",
+        ]
+        read_only_fields = ["id", "username", "full_name"]
+
+    def get_full_name(self, obj):
+        return obj.get_full_name().strip()
 
     def validate_email(self, value):
         qs = User.objects.filter(email__iexact=value)
@@ -64,6 +77,24 @@ class RegisterSerializer(serializers.ModelSerializer):
         return User.objects.create_user(**validated_data)
 
 
+class SelectableUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "full_name",
+            "job_title",
+        ]
+
+    def get_full_name(self, obj):
+        return obj.get_full_name().strip()
+
+
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
         identifier = (attrs.get(self.username_field) or "").strip()
@@ -102,3 +133,21 @@ class ChangePasswordSerializer(serializers.Serializer):
         except ValidationError as error:
             raise serializers.ValidationError({"new_password": list(error.messages)})
         return attrs
+
+
+class SelectableUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "full_name",
+            "job_title",
+        ]
+
+    def get_full_name(self, obj):
+        return obj.get_full_name().strip()

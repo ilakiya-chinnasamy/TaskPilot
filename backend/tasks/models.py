@@ -7,7 +7,8 @@ class Task(models.Model):
     class Status(models.TextChoices):
         TODO = "todo", "To Do"
         IN_PROGRESS = "in_progress", "In Progress"
-        DONE = "done", "Done"
+        REVIEW = "review", "Review"
+        DONE = "done", "Completed"
 
     class Priority(models.TextChoices):
         LOW = "low", "Low"
@@ -45,6 +46,7 @@ class Task(models.Model):
         choices=Priority.choices,
         default=Priority.MEDIUM,
     )
+    start_date = models.DateField(null=True, blank=True)
     due_date = models.DateField(null=True, blank=True)
     estimated_hours = models.DecimalField(
         max_digits=6,
@@ -83,3 +85,26 @@ class Task(models.Model):
         else:
             self.completed_at = None
         super().save(*args, **kwargs)
+
+
+class TaskComment(models.Model):
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name="comments",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="task_comments",
+    )
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"Comment on {self.task_id} by {self.author_id}"

@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from projects.models import Project
+from workspaces.permissions import accessible_projects_queryset
 from .services import build_project_analytics, build_workspace_overview
 
 
@@ -29,7 +30,8 @@ class ProjectAnalyticsView(APIView):
 
     def get(self, request, project_id):
         project = (
-            Project.objects.filter(pk=project_id, workspace__members=request.user)
+            accessible_projects_queryset(request.user)
+            .filter(pk=project_id)
             .select_related("workspace")
             .first()
         )

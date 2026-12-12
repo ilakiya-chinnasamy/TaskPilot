@@ -26,6 +26,8 @@ build/
 .vite/
 
 # Large ML artifacts and datasets
+*.joblib
+*.pkl
 *.pt
 *.pth
 *.h5

@@ -19,6 +19,7 @@ from machine_learning.generate_synthetic_data import FEATURE_COLUMNS
 from projects.models import Project
 from tasks.models import Task
 from workspaces.models import Workspace
+from workspaces.permissions import accessible_projects_queryset
 
 MODEL_PATH = PROJECT_ROOT / "machine_learning" / "artifacts" / "delay_risk.joblib"
 MINIMUM_REAL_PROJECTS = 30
@@ -45,9 +46,11 @@ def _load_model():
 
 
 def _features_for_project(project, tasks, today):
-    total = len(tasks)
-    done = [task for task in tasks if task.status == Task.Status.DONE]
-    open_tasks = [task for task in tasks if task.status != Task.Status.DONE]
+    top_tasks = [task for task in tasks if task.parent_id is None] or list(tasks)
+    subtasks = [task for task in tasks if task.parent_id is not None]
+    total = len(top_tasks)
+    done = [task for task in top_tasks if task.status == Task.Status.DONE]
+    open_tasks = [task for task in top_tasks if task.status != Task.Status.DONE]
     overdue = [
         task for task in open_tasks if task.due_date and task.due_date < today
     ]
@@ -73,15 +76,54 @@ def _features_for_project(project, tasks, today):
         for task in open_tasks
         if task.priority in (Task.Priority.HIGH, Task.Priority.URGENT)
     )
+    team_size = (
+        project.members.count()
+        if project.restrict_to_members
+        else project.workspace.members.count()
+    )
+    task_ages = [
+        max((today - task.created_at.date()).days, 0) for task in open_tasks
+    ]
+    avg_task_age_days = sum(task_ages) / len(task_ages) if task_ages else 0.0
+    due_deltas = [
+        (task.due_date - today).days for task in open_tasks if task.due_date
+    ]
+    min_days_to_task_due = min(due_deltas) if due_deltas else days_left
+    assignee_counts: dict[int, int] = {}
+    for task in open_tasks:
+        if task.assignee_id:
+            assignee_counts[task.assignee_id] = assignee_counts.get(task.assignee_id, 0) + 1
+    max_assignee_open_tasks = max(assignee_counts.values(), default=0)
+    completion_ratio = len(done) / total if total else 0.0
+    if subtasks:
+        done_subtasks = sum(1 for sub in subtasks if sub.status == Task.Status.DONE)
+        subtask_completion_ratio = done_subtasks / len(subtasks)
+    else:
+        subtask_completion_ratio = completion_ratio
+
+    recent_comments = 0
+    for task in tasks:
+        comments = getattr(task, "_prefetched_objects_cache", {}).get("comments")
+        comment_iter = comments if comments is not None else task.comments.all()
+        recent_comments += sum(
+            1 for c in comment_iter if c.created_at.date() >= recent_start
+        )
+    comment_activity_recent_days = recent_comments / max(len(open_tasks), 1)
+
     row = {
-        "completion_ratio": len(done) / total if total else 0.0,
+        "completion_ratio": completion_ratio,
         "overdue_tasks": len(overdue),
         "remaining_tasks_vs_days_left": len(open_tasks) / days_left_safe,
         "dependency_load": dependencies,
         "blocked_tasks": len(blocked),
         "task_velocity_recent_days": velocity,
-        "team_size": project.workspace.members.count(),
+        "team_size": team_size,
         "high_priority_backlog": high_priority,
+        "avg_task_age_days": round(avg_task_age_days, 2),
+        "min_days_to_task_due": min_days_to_task_due,
+        "max_assignee_open_tasks": max_assignee_open_tasks,
+        "subtask_completion_ratio": round(subtask_completion_ratio, 4),
+        "comment_activity_recent_days": round(comment_activity_recent_days, 3),
     }
     return row, {
         "remaining_tasks": len(open_tasks),
@@ -92,6 +134,11 @@ def _features_for_project(project, tasks, today):
         "completion_ratio": row["completion_ratio"],
         "velocity": velocity,
         "high_priority_backlog": high_priority,
+        "avg_task_age_days": row["avg_task_age_days"],
+        "min_days_to_task_due": min_days_to_task_due,
+        "max_assignee_open_tasks": max_assignee_open_tasks,
+        "subtask_completion_ratio": row["subtask_completion_ratio"],
+        "comment_activity_recent_days": row["comment_activity_recent_days"],
     }
 
 
@@ -132,6 +179,21 @@ def _risk_reasons(row, context, model, reference_values):
         "team_size": f"the project has a team of {int(row['team_size'])}",
         "high_priority_backlog": (
             f"{context['high_priority_backlog']} high-priority tasks remain open"
+        ),
+        "avg_task_age_days": (
+            f"open tasks average {context.get('avg_task_age_days', 0):.1f} days old"
+        ),
+        "min_days_to_task_due": (
+            f"nearest task due window is {context.get('min_days_to_task_due', 0)} days"
+        ),
+        "max_assignee_open_tasks": (
+            f"busiest assignee carries {context.get('max_assignee_open_tasks', 0)} open tasks"
+        ),
+        "subtask_completion_ratio": (
+            f"checklist completion is {context.get('subtask_completion_ratio', 0):.0%}"
+        ),
+        "comment_activity_recent_days": (
+            f"recent comment activity is {context.get('comment_activity_recent_days', 0):.1f} per open task"
         ),
     }
     contributions.sort(key=lambda item: item[1], reverse=True)
@@ -285,13 +347,14 @@ def collect_real_training_data():
             due_date__isnull=False,
         )
         .select_related("workspace")
-        .prefetch_related("tasks__blocked_by", "workspace__members")
+        .prefetch_related("tasks__blocked_by", "tasks__comments", "members", "workspace__members")
     )
     for project in completed_projects:
-        tasks = list(project.tasks.all())
+        all_tasks = list(project.tasks.all())
+        top_tasks = [t for t in all_tasks if t.parent_id is None] or all_tasks
         completed_dates = [
             task.completed_at.date()
-            for task in tasks
+            for task in all_tasks
             if task.status == Task.Status.DONE and task.completed_at
         ]
         if not completed_dates:
@@ -300,7 +363,7 @@ def collect_real_training_data():
         if project.start_date:
             start = project.start_date
         else:
-            task_dates = [task.created_at.date() for task in tasks]
+            task_dates = [task.created_at.date() for task in all_tasks]
             if not task_dates:
                 continue
             start = min(task_dates)
@@ -308,7 +371,7 @@ def collect_real_training_data():
         snapshot_day = start + timedelta(days=int(schedule_days * 0.75))
         snapshot_day = min(snapshot_day, project.due_date)
         tasks_as_of = [
-            task for task in tasks if task.created_at.date() <= snapshot_day
+            task for task in top_tasks if task.created_at.date() <= snapshot_day
         ]
         done_as_of = [
             task
@@ -340,20 +403,64 @@ def collect_real_training_data():
             and (snapshot_day - task.completed_at.date()).days < 7
         ) / 7
         days_left = max((project.due_date - snapshot_day).days, 1)
+        completion_ratio = len(done_as_of) / len(tasks_as_of) if tasks_as_of else 0.0
+
+        task_ages = [max((snapshot_day - t.created_at.date()).days, 0) for t in open_as_of]
+        avg_task_age_days = sum(task_ages) / len(task_ages) if task_ages else 0.0
+        due_deltas = [(t.due_date - snapshot_day).days for t in open_as_of if t.due_date]
+        min_days_to_task_due = min(due_deltas) if due_deltas else days_left
+        assignee_counts: dict[int, int] = {}
+        for t in open_as_of:
+            if t.assignee_id:
+                assignee_counts[t.assignee_id] = assignee_counts.get(t.assignee_id, 0) + 1
+        max_assignee_open_tasks = max(assignee_counts.values(), default=0)
+
+        subtasks_as_of = [
+            t
+            for t in all_tasks
+            if t.parent_id is not None and t.created_at.date() <= snapshot_day
+        ]
+        if subtasks_as_of:
+            done_subs = sum(
+                1
+                for t in subtasks_as_of
+                if t.completed_at and t.completed_at.date() <= snapshot_day
+            )
+            subtask_completion_ratio = done_subs / len(subtasks_as_of)
+        else:
+            subtask_completion_ratio = completion_ratio
+
+        recent_comments = 0
+        for t in all_tasks:
+            for comment in t.comments.all():
+                c_date = comment.created_at.date()
+                if c_date <= snapshot_day and (snapshot_day - c_date).days < 7:
+                    recent_comments += 1
+        comment_activity_recent_days = recent_comments / max(len(open_as_of), 1)
+        team_size = (
+            project.members.count()
+            if project.restrict_to_members
+            else project.workspace.members.count()
+        )
+
         row = {
-            "completion_ratio": len(done_as_of) / len(tasks_as_of)
-            if tasks_as_of
-            else 0.0,
+            "completion_ratio": completion_ratio,
             "overdue_tasks": len(overdue),
             "remaining_tasks_vs_days_left": len(open_as_of) / days_left,
             "dependency_load": dependency_count,
             "blocked_tasks": blocked_count,
             "task_velocity_recent_days": velocity,
-            "team_size": project.workspace.members.count(),
+            "team_size": team_size,
             "high_priority_backlog": sum(
                 task.priority in (Task.Priority.HIGH, Task.Priority.URGENT)
                 for task in open_as_of
             ),
+            "avg_task_age_days": round(avg_task_age_days, 2),
+            "min_days_to_task_due": min_days_to_task_due,
+            "max_assignee_open_tasks": max_assignee_open_tasks,
+            "subtask_completion_ratio": round(subtask_completion_ratio, 4),
+            "comment_activity_recent_days": round(comment_activity_recent_days, 3),
+            "snapshot_date": snapshot_day.isoformat(),
             "risk": (
                 "low"
                 if completion_date <= project.due_date
@@ -362,10 +469,11 @@ def collect_real_training_data():
                 else "high"
             ),
         }
-        frame_rows.append({column: row[column] for column in FEATURE_COLUMNS} | {
-            "risk": row["risk"]
-        })
-    return pd.DataFrame(frame_rows, columns=FEATURE_COLUMNS + ["risk"])
+        frame_rows.append(
+            {column: row[column] for column in FEATURE_COLUMNS}
+            | {"snapshot_date": row["snapshot_date"], "risk": row["risk"]}
+        )
+    return pd.DataFrame(frame_rows, columns=FEATURE_COLUMNS + ["snapshot_date", "risk"])
 
 
 def build_ml_insights(user, workspace_id=None, project_id=None):
@@ -376,8 +484,11 @@ def build_ml_insights(user, workspace_id=None, project_id=None):
         if not workspaces_query.exists():
             raise LookupError("Workspace not found or access denied.")
     workspaces = list(workspaces_query)
-    projects_query = Project.objects.filter(workspace__in=workspaces).select_related(
-        "workspace"
+    projects_query = (
+        accessible_projects_queryset(user)
+        .filter(workspace__in=workspaces)
+        .select_related("workspace")
+        .prefetch_related("members", "workspace__members")
     )
     if project_id is not None:
         projects_query = projects_query.filter(pk=project_id)
@@ -388,7 +499,7 @@ def build_ml_insights(user, workspace_id=None, project_id=None):
     tasks = list(
         Task.objects.filter(project_id__in=project_ids)
         .select_related("project", "project__workspace", "assignee")
-        .prefetch_related("blocked_by", "blocking")
+        .prefetch_related("blocked_by", "blocking", "comments")
     )
     today = timezone.localdate()
     model_package = _load_model()
@@ -479,6 +590,24 @@ def build_ml_insights(user, workspace_id=None, project_id=None):
         )
     priority_tasks.sort(key=lambda item: (-item["score"], item["due_date"] or "9999"))
 
+    raw_metrics = model_package.get("metrics", {})
+    usable_real_count = Project.objects.filter(
+        status=Project.Status.COMPLETED, due_date__isnull=False
+    ).count()
+    is_baseline = model_package.get("is_baseline", source != "real")
+    limitations = model_package.get(
+        "limitations",
+        raw_metrics.get(
+            "limitations",
+            (
+                "Baseline model trained on synthetic snapshots because real historical "
+                f"completed projects ({usable_real_count}/{MINIMUM_REAL_PROJECTS}) are insufficient."
+                if is_baseline
+                else "Trained on historical completed projects."
+            ),
+        ),
+    )
+
     return {
         "has_data": bool(projects and tasks),
         "minimum_data_message": (
@@ -487,18 +616,31 @@ def build_ml_insights(user, workspace_id=None, project_id=None):
             else ""
         ),
         "model_source": source,
+        "is_baseline": is_baseline,
+        "prediction_kind": "ML prediction (trained model)",
         "model_name": model_package["model_name"],
+        "model_version": model_package.get("version", raw_metrics.get("version", "2.0.0")),
+        "trained_at": model_package.get("trained_at", raw_metrics.get("trained_at")),
+        "features": model_package.get("features", list(FEATURE_COLUMNS)),
+        "usable_real_projects": usable_real_count,
+        "minimum_real_projects_required": MINIMUM_REAL_PROJECTS,
+        "limitations": limitations,
         "model_metrics": {
-            key: model_package["metrics"][key]
-            for key in (
-                "rows",
-                "cross_validation_folds",
-                "accuracy",
-                "precision_macro",
-                "recall_macro",
-                "f1_macro",
-                "candidate_comparison",
-            )
+            "version": raw_metrics.get("version", model_package.get("version", "2.0.0")),
+            "trained_at": raw_metrics.get("trained_at", model_package.get("trained_at")),
+            "rows": raw_metrics.get("rows", 0),
+            "train_rows": raw_metrics.get("train_rows"),
+            "test_rows": raw_metrics.get("test_rows"),
+            "split_strategy": raw_metrics.get("split_strategy"),
+            "cross_validation_folds": raw_metrics.get("cross_validation_folds", 0),
+            "accuracy": raw_metrics.get("accuracy", 0.0),
+            "precision_macro": raw_metrics.get("precision_macro", 0.0),
+            "recall_macro": raw_metrics.get("recall_macro", 0.0),
+            "f1_macro": raw_metrics.get("f1_macro", 0.0),
+            "roc_auc_ovr": raw_metrics.get("roc_auc_ovr"),
+            "class_distribution": raw_metrics.get("class_distribution", {}),
+            "candidate_comparison": raw_metrics.get("candidate_comparison", {}),
+            "features": raw_metrics.get("features", model_package.get("features", list(FEATURE_COLUMNS))),
         },
         "delay_risks": delay_risks,
         "prioritized_tasks": priority_tasks[:20],
